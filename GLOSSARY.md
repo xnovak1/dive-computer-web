@@ -33,10 +33,18 @@ The complete, timed history of one real exchange over a **Transport**, including
 _Avoid_: Log, trace, dump, fixture
 
 **Replay**:
-Running a download against a **Recording** in place of a real **Dive computer**.
+Running a **Download** against a **Recording** in place of a real **Dive computer**.
 _Avoid_: Simulation, emulation, mock
 
+**Bridge**:
+A way of letting libdivecomputer, which waits for bytes, work with a browser **Transport**, which cannot wait. There are three: the JSPI bridge, the Asyncify bridge and the worker bridge.
+_Avoid_: Approach, strategy, backend
+
 ### Dives
+
+**Logbook**:
+All **Dives** currently stored on one **Dive computer**.
+_Avoid_: Dive log, history
 
 **Dive**:
 One dive as recorded by a **Dive computer**, available both as **Raw dive data** and in parsed form.
@@ -45,3 +53,17 @@ _Avoid_: Log, session
 **Raw dive data**:
 The original bytes of one **Dive**, exactly as the **Dive computer** delivered them.
 _Avoid_: Binary, blob
+
+### Downloading
+
+**Download**:
+Fetching **Dives** from a **Logbook**, newest first, until the **Download marker** or the end of the **Logbook** is reached.
+_Avoid_: Sync, import
+
+**Complete download**:
+A **Download** that reached its **Download marker** or the end of the **Logbook** without being cancelled or interrupted.
+_Avoid_: Successful download, finished download
+
+**Download marker**:
+Identifies the newest **Dive** of the last **Complete download** from one **Dive computer**, so that the next **Download** knows where to stop.
+_Avoid_: Fingerprint, cursor, last dive
