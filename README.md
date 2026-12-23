@@ -1,2 +1,32 @@
 # dive-computer-web
+
 JS library for communicating with physical dive computers
+
+## Development
+
+You need Node.js 22.13 or newer, Git, Python 3 and Bash.
+
+```bash
+git clone --recurse-submodules https://github.com/xnovak1/dive-computer-web.git
+cd dive-computer-web
+npm ci
+npm run build:wasm
+```
+
+`npm run build:wasm` compiles [libdivecomputer](https://github.com/libdivecomputer/libdivecomputer) to `src/wasm/libdivecomputer.wasm`. The first run installs the Emscripten version pinned in `.emscripten-version` into `.emsdk`, which takes about 1.6 GB.
+
+When a pull changes the pinned libdivecomputer commit, update the submodule before building again, because `git pull` leaves it on the old commit:
+
+```bash
+git submodule update
+npm run build:wasm
+```
+
+| Command             | What it does                                                   |
+| ------------------- | -------------------------------------------------------------- |
+| `npm run demo`      | Serves the demo page                                           |
+| `npm test`          | Runs the tests in Chromium (`npx playwright install chromium`) |
+| `npm run lint`      | Runs ESLint                                                    |
+| `npm run format`    | Formats the code with Prettier                                 |
+| `npm run typecheck` | Checks the types                                               |
+| `npm run build`     | Builds the `.wasm` file and the package in `dist`              |
