@@ -25,7 +25,7 @@ test.each([
   expect(await listModels()).toContainEqual(model);
 });
 
-test("lists a model that only has infrared without any transports", async () => {
+test("lists a model that only communicates over infrared without any transports", async () => {
   expect(await listModels()).toContainEqual({
     vendor: "Uwatec",
     product: "Smart Pro",

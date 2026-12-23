@@ -14,8 +14,8 @@ export interface Model {
   vendor: string;
   product: string;
   /**
-   * The transports this model can use. Empty when the model only has a
-   * transport that this library does not offer, such as infrared.
+   * The transports this model can use. Empty when the model only communicates
+   * in a way that this library does not offer, such as infrared.
    */
   transports: Transport[];
 }
