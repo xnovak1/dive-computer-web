@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.emsdk/
+build/
+src/wasm/libdivecomputer.js
+src/wasm/libdivecomputer.wasm

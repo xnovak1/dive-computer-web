@@ -1,0 +1,43 @@
+{
+  "name": "dive-computer-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Download dives from a dive computer in the browser",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "npm run build:wasm && npm run build:js",
+    "build:wasm": "scripts/build-wasm.sh",
+    "build:js": "rm -rf dist && tsc -p tsconfig.build.json && mkdir dist/wasm && cp src/wasm/libdivecomputer.js src/wasm/libdivecomputer.wasm dist/wasm/",
+    "demo": "vite demo",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "@vitest/browser-playwright": "5.1.2",
+    "eslint": "10.17.0",
+    "playwright": "1.63.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}
