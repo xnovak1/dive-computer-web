@@ -4,7 +4,7 @@ JS library for communicating with physical dive computers
 
 ## Development
 
-You need Node.js 22.13 or newer, Git, Python 3 and Bash.
+You need Node.js 22.13 or newer and Git. On Linux and macOS you also need Python 3.10 or newer, and on Linux `xz`. On Windows the build downloads its own Python, and all commands work in PowerShell.
 
 ```bash
 git clone --recurse-submodules https://github.com/xnovak1/dive-computer-web.git

@@ -1,7 +1,7 @@
 /** Address in the WebAssembly memory. Zero is the null pointer. */
 export type Pointer = number;
 
-/** The parts of libdivecomputer that scripts/build-wasm.sh exports. */
+/** The parts of libdivecomputer that scripts/build-wasm.mjs exports. */
 export interface LibdivecomputerModule {
   _dc_descriptor_iterator_new(iteratorOut: Pointer, context: Pointer): number;
   _dc_iterator_next(iterator: Pointer, itemOut: Pointer): number;

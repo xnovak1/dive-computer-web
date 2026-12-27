@@ -1,0 +1,246 @@
+// Compiles libdivecomputer to WebAssembly with the Emscripten version pinned in
+// .emscripten-version, which is installed into .emsdk on the first run.
+//
+// The sources are compiled directly, because the autotools build fails on the
+// POSIX serial driver.
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { availableParallelism } from "node:os";
+import path from "node:path";
+import process from "node:process";
+
+process.chdir(path.join(import.meta.dirname, ".."));
+
+const isWindows = process.platform === "win32";
+const emscriptenVersion = readFileSync(".emscripten-version", "utf8").trim();
+const sourceDir = "libdivecomputer";
+const buildDir = "build";
+const outputDir = "src/wasm";
+const installedVersionFile = ".emsdk/installed-version";
+
+if (!existsSync(`${sourceDir}/configure.ac`)) {
+  await run("git", ["submodule", "update", "--init", sourceDir]);
+}
+if (readInstalledVersion() !== emscriptenVersion) {
+  await installEmscripten();
+}
+
+removeDir(buildDir);
+mkdirSync(`${buildDir}/include/libdivecomputer`, { recursive: true });
+mkdirSync(`${buildDir}/objects`);
+const versionSuffix = await writeVersionHeaders();
+
+const compileFlags = [
+  "-Os",
+  "-DHAVE_CONFIG_H",
+  ...(versionSuffix ? ["-DHAVE_VERSION_SUFFIX"] : []),
+  "-Iwasm",
+  `-I${buildDir}/include`,
+  `-I${sourceDir}/include`,
+];
+// Emscripten's limits.h also defines PAGESIZE, so some files warn about redefining
+// it. That is harmless as long as libdivecomputer's own definition comes last.
+const sources = readdirSync(`${sourceDir}/src`)
+  .filter((file) => file.endsWith(".c"))
+  .filter((file) => !["serial_posix.c", "serial_win32.c"].includes(file))
+  .sort();
+const objects = sources.map(
+  (file) => `${buildDir}/objects/${path.basename(file, ".c")}.o`,
+);
+const jobs = sources.map(
+  (file, index) => () =>
+    emcc([
+      ...compileFlags,
+      "-c",
+      `${sourceDir}/src/${file}`,
+      "-o",
+      objects[index],
+    ]),
+);
+await runInParallel(jobs);
+
+const exportedFunctions = [
+  "_dc_descriptor_iterator_new",
+  "_dc_iterator_next",
+  "_dc_descriptor_get_vendor",
+  "_dc_descriptor_get_product",
+  "_dc_descriptor_get_transports",
+];
+const runtimeMethods = ["UTF8ToString", "getValue", "stackAlloc"];
+
+// The .wasm file stays separate from the JavaScript (ADR 0003). The types of the
+// exports are in src/wasm/libdivecomputer.d.ts.
+await emcc([
+  ...objects,
+  "-Os",
+  "-sSTRICT",
+  "-sMODULARIZE",
+  "-sEXPORT_ES6",
+  "-sENVIRONMENT=web",
+  "-sSINGLE_FILE=0",
+  `-sEXPORTED_FUNCTIONS=${exportedFunctions.join(",")}`,
+  `-sEXPORTED_RUNTIME_METHODS=${runtimeMethods.join(",")}`,
+  "-o",
+  `${outputDir}/libdivecomputer.js`,
+]);
+
+function readInstalledVersion() {
+  return existsSync(installedVersionFile)
+    ? readFileSync(installedVersionFile, "utf8").trim()
+    : undefined;
+}
+
+async function installEmscripten() {
+  removeDir(".emsdk");
+  await run("git", [
+    ...["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"],
+    ...["--branch", emscriptenVersion],
+    "https://github.com/emscripten-core/emsdk",
+    ".emsdk",
+  ]);
+  if (isWindows) {
+    await installWindowsPython();
+  }
+  await runEmscriptenTool(".emsdk/emsdk", ["install", emscriptenVersion]);
+  await runEmscriptenTool(".emsdk/emsdk", ["activate", emscriptenVersion]);
+  // The marker is written last, so an interrupted installation is started again.
+  writeFileSync(installedVersionFile, `${emscriptenVersion}\n`);
+}
+
+/**
+ * Installs the Python that emsdk bundles for Windows. emsdk would download it
+ * too, but emsdk itself needs a recent Python to start.
+ */
+async function installWindowsPython() {
+  const { archive, dir, name } = windowsPython();
+  const url = `https://storage.googleapis.com/webassembly/emscripten-releases-builds/deps/${archive}`;
+  console.log(`Downloading ${url}`);
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Could not download ${url}: HTTP ${response.status}`);
+  }
+  const archivePath = `.emsdk/${archive}`;
+  writeFileSync(archivePath, Buffer.from(await response.arrayBuffer()));
+  mkdirSync(dir, { recursive: true });
+  // The full path avoids Git's tar, which cannot extract zip files.
+  await run(path.join(process.env.SystemRoot, "System32", "tar.exe"), [
+    ...["-xf", archivePath, "-C", dir],
+  ]);
+  rmSync(archivePath);
+  // Tells emsdk that this Python is installed. Otherwise it would try to
+  // overwrite the Python it is running on.
+  writeFileSync(`${dir}/.emsdk_version`, `${name}\n`);
+}
+
+function windowsPython() {
+  const manifest = JSON.parse(
+    readFileSync(".emsdk/emsdk_manifest.json", "utf8"),
+  );
+  const arch = process.arch === "arm64" ? "arm64" : "x86_64";
+  const python = manifest.tools.find(
+    (tool) => tool.id === "python" && tool.arch === arch && tool.url_windows,
+  );
+  return {
+    name: `python-${python.version}-${python.bitness}bit`,
+    archive: python.url_windows,
+    dir: `.emsdk/python/${python.version}_${python.bitness}bit`,
+  };
+}
+
+/** Writes the version headers that configure and make would generate. */
+async function writeVersionHeaders() {
+  const configure = readFileSync(`${sourceDir}/configure.ac`, "utf8");
+  const versionPart = (name) =>
+    configure.match(
+      new RegExp(
+        `^m4_define\\(\\[dc_version_${name}\\],\\[(.*)\\]\\)\\r?$`,
+        "m",
+      ),
+    )?.[1] ?? "";
+  const major = versionPart("major");
+  const minor = versionPart("minor");
+  const micro = versionPart("micro");
+  const suffix = versionPart("suffix");
+  const version = `${major}.${minor}.${micro}${suffix && `-${suffix}`}`;
+
+  const template = readFileSync(
+    `${sourceDir}/include/libdivecomputer/version.h.in`,
+    "utf8",
+  );
+  writeFileSync(
+    `${buildDir}/include/libdivecomputer/version.h`,
+    template
+      .replaceAll("@DC_VERSION@", version)
+      .replaceAll("@DC_VERSION_MAJOR@", major)
+      .replaceAll("@DC_VERSION_MINOR@", minor)
+      .replaceAll("@DC_VERSION_MICRO@", micro),
+  );
+
+  const revision = await run("git", ["-C", sourceDir, "rev-parse", "HEAD"], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  writeFileSync(
+    `${buildDir}/include/revision.h`,
+    `#define DC_VERSION_REVISION "${revision.trim()}"\n`,
+  );
+  return suffix;
+}
+
+function emcc(args) {
+  return runEmscriptenTool(".emsdk/upstream/emscripten/emcc", args);
+}
+
+/**
+ * Runs an Emscripten tool. On Windows its launcher is a batch file, which Node.js
+ * can only start through a shell, so the Python script behind it is run directly.
+ */
+function runEmscriptenTool(tool, args) {
+  return isWindows
+    ? run(`${windowsPython().dir}/python.exe`, ["-E", `${tool}.py`, ...args])
+    : run(tool, args);
+}
+
+/** Runs one job per CPU at a time. A failure stops new jobs from starting. */
+async function runInParallel(jobs) {
+  const queue = [...jobs];
+  const errors = [];
+  const worker = async () => {
+    while (queue.length > 0 && errors.length === 0) {
+      await queue
+        .shift()()
+        .catch((error) => errors.push(error));
+    }
+  };
+  await Promise.all(Array.from({ length: availableParallelism() }, worker));
+  if (errors.length > 0) {
+    throw errors[0];
+  }
+}
+
+/** Runs a command and resolves to its output, if stdout is piped. */
+function run(command, args, options = { stdio: "inherit" }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, options);
+    let output = "";
+    child.stdout?.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve(output);
+      } else {
+        reject(new Error(`${command} ${args.join(" ")} exited with ${code}`));
+      }
+    });
+  });
+}
+
+function removeDir(dir) {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+}

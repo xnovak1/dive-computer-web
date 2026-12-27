@@ -16,8 +16,8 @@
   ],
   "scripts": {
     "build": "npm run build:wasm && npm run build:js",
-    "build:wasm": "scripts/build-wasm.sh",
-    "build:js": "rm -rf dist && tsc -p tsconfig.build.json && mkdir dist/wasm && cp src/wasm/libdivecomputer.js src/wasm/libdivecomputer.wasm dist/wasm/",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:js": "node scripts/build-js.mjs",
     "demo": "vite demo",
     "lint": "eslint .",
     "format": "prettier --write .",
