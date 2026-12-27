@@ -1,4 +1,5 @@
 export type { DiveComputerDetails } from "./dive-computer-details.js";
+export type { DownloadMarker } from "./download-marker.js";
 export { downloadDives, type Dive, type DownloadOptions } from "./download.js";
 export { DiveComputerError, type DiveComputerErrorCode } from "./errors.js";
 export { listModels, type Model, type Transport } from "./models.js";

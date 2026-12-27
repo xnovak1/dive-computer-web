@@ -44,6 +44,28 @@ try {
 - **The dive computer** tells its serial number, firmware and model before the first dive. The model can differ from the one that was chosen. A value that is not known is absent.
 - **Cancelling** also interrupts waiting for the dive computer. The loop still gets the dives that have arrived by then, and rejects with the reason of the signal. While the dive computer is connecting, a cancel only takes effect once that has ended, which takes 30 seconds at most.
 
+### Downloading only new dives
+
+Store the download marker of a complete download, and pass it to the next one:
+
+```ts
+const stored = localStorage.getItem("marker");
+
+for await (const dive of downloadDives(model, {
+  marker: stored ? JSON.parse(stored) : undefined,
+  onComplete: (marker) =>
+    localStorage.setItem("marker", JSON.stringify(marker)),
+})) {
+  await storeDive(dive);
+}
+```
+
+- **The library stores nothing itself**, neither dives nor markers. A marker can be stored as JSON, and must not be changed.
+- **Only a complete download yields a marker**, also if it found no new dives. `onComplete` is not called if the download failed or was cancelled, or if the loop was left early, because the next download would then skip older dives for good. Keep the previous marker in that case. The next download delivers some dives again, which `dive.id` can tell.
+- **The marker comes last**, when the loop has handled every dive. So store each dive inside the loop, as above.
+- **A marker belongs to one dive computer**, given by its model and serial number. With any other, it is ignored: the download fetches all dives, and yields a marker for that dive computer. So store one marker for each dive computer.
+- **All dives are also fetched** if the dive computer does not tell its serial number, or no longer has the dive that the marker stands for.
+
 ### Errors
 
 An expected failure is a `DiveComputerError`, whose `code` says what to tell the diver:

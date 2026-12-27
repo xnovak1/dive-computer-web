@@ -17,8 +17,8 @@ addToLibrary({
   dcw_on_dive: (data, size, id, idSize) =>
     Module["imports"].onDive(data, size, id, idSize),
   dcw_on_progress: (fraction) => Module["imports"].onProgress(fraction),
-  dcw_on_dive_computer: (model, firmware, serial) =>
-    Module["imports"].onDiveComputer(model, firmware, serial),
+  dcw_on_dive_computer: (model, firmware, serial, idOut, maxIdSize) =>
+    Module["imports"].onDiveComputer(model, firmware, serial, idOut, maxIdSize),
   dcw_is_cancelled: () => Module["imports"].isCancelled(),
   dcw_on_start_time: (year, month, day, hour, minute, second, timezone) =>
     Module["imports"].onStartTime(
