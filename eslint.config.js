@@ -13,6 +13,12 @@ export default defineConfig(
   ]),
   js.configs.recommended,
   {
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { Buffer: "readonly", console: "readonly", fetch: "readonly" },
+    },
+  },
+  {
     files: ["**/*.ts"],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: { parserOptions: { projectService: true } },
