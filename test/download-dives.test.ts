@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from "vitest";
 
-import { downloadDives, type Dive } from "../src/index.js";
+import { downloadDives, parseDive, type Dive } from "../src/index.js";
 import { fromHex } from "./fakes/bluetooth.js";
 import {
   CLOSING_MESSAGE,
@@ -8,6 +8,7 @@ import {
   FakePeregrine,
   PEREGRINE,
 } from "./fakes/peregrine.js";
+import { PEREGRINE_DIVE } from "./fakes/shearwater-dive.js";
 
 const ENDED = [`write ${CLOSING_MESSAGE}`, "disconnect"];
 
@@ -30,6 +31,29 @@ test("downloads the raw dive data of every dive, newest first", async () => {
     { id: "6a000002", rawData: newest },
     { id: "69000001", rawData: oldest },
   ]);
+});
+
+test("downloads every dive in parsed form too", async () => {
+  new FakePeregrine([PEREGRINE_DIVE]).bluetooth.install();
+
+  const [dive] = await collect(downloadDives(PEREGRINE));
+
+  expect(dive!.parsed).toMatchObject({
+    startTime: { year: 2026, month: 8, day: 26, hour: 10 },
+    maxDepth: 18.3,
+  });
+  expect(await parseDive(PEREGRINE, dive!.rawData)).toEqual(dive!.parsed);
+});
+
+test("delivers an unreadable dive without the parsed form, and goes on", async () => {
+  const unreadable = createDive("6a000002", 300);
+  new FakePeregrine([unreadable, PEREGRINE_DIVE]).bluetooth.install();
+
+  const dives = await collect(downloadDives(PEREGRINE));
+
+  expect(dives).toHaveLength(2);
+  expect(dives[0]).toStrictEqual({ id: "6a000002", rawData: unreadable });
+  expect(dives[1]!.parsed).toBeDefined();
 });
 
 test("times out when the dive computer never answers, without freezing the page", async () => {

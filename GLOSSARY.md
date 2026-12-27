@@ -54,6 +54,26 @@ _Avoid_: Log, session
 The original bytes of one **Dive**, exactly as the **Dive computer** delivered them.
 _Avoid_: Binary, blob
 
+**Parsed dive**:
+The values of one **Dive**, such as depths and gases, read from its **Raw dive data**.
+_Avoid_: Decoded dive, dive details
+
+**Gas**:
+A breathing gas mix set up on the **Dive computer**, given by its fractions of oxygen and helium.
+_Avoid_: Gasmix
+
+**Tank**:
+A container of **Gas** that the diver carried, with its size and pressures as far as they were recorded.
+_Avoid_: Cylinder, bottle
+
+**Dive mode**:
+How the **Dive computer** was set to be used: freediving, as a gauge, or with open circuit, closed circuit or semi-closed circuit breathing.
+_Avoid_: Dive type
+
+**Sample**:
+What the **Dive computer** measured at one moment of a **Dive**.
+_Avoid_: Data point, waypoint
+
 ### Downloading
 
 **Download**:

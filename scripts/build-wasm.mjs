@@ -54,6 +54,7 @@ const compileFlags = [
 // it. That is harmless as long as libdivecomputer's own definition comes last.
 const sources = [
   "wasm/download.c",
+  "wasm/parse.c",
   ...readdirSync(`${sourceDir}/src`)
     .filter((file) => file.endsWith(".c"))
     .filter((file) => !["serial_posix.c", "serial_win32.c"].includes(file))
@@ -77,6 +78,9 @@ const exportedFunctions = [
   "_dc_descriptor_get_transports",
   "_dcw_download",
   "_dcw_libdivecomputer_commit",
+  "_dcw_parse",
+  "_malloc",
+  "_free",
 ];
 const runtimeMethods = [
   "HEAPU8",

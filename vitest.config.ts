@@ -8,7 +8,11 @@ export default defineConfig({
       enabled: true,
       headless: true,
       screenshotFailures: false,
-      provider: playwright(),
+      // Far from UTC, where CI runs, to show when something wrongly uses the time
+      // zone of the browser (ADR 0006).
+      provider: playwright({
+        contextOptions: { timezoneId: "Asia/Kathmandu" },
+      }),
       instances: [{ browser: "chromium" }],
     },
   },

@@ -1,6 +1,6 @@
-// Forwards the functions that wasm/download.c imports to the `imports` object
-// that the bridge passes to the module. Its type is LibdivecomputerImports in
-// src/wasm/libdivecomputer.d.ts.
+// Forwards the functions that the C files in this folder import to the `imports`
+// object that is passed to the module. Its types are DownloadImports and
+// ParserImports in src/wasm/libdivecomputer.d.ts.
 addToLibrary({
   dcw_set_timeout: (timeout) => Module["imports"].setTimeout(timeout),
   dcw_read__async: true,
@@ -14,4 +14,30 @@ addToLibrary({
   dcw_on_dive: (data, size, id, idSize) =>
     Module["imports"].onDive(data, size, id, idSize),
   dcw_is_cancelled: () => Module["imports"].isCancelled(),
+  dcw_on_start_time: (year, month, day, hour, minute, second, timezone) =>
+    Module["imports"].onStartTime(
+      { year, month, day, hour, minute, second },
+      timezone,
+    ),
+  dcw_on_value: (type, value) => Module["imports"].onValue(type, value),
+  dcw_on_gas: (oxygen, helium, usage) =>
+    Module["imports"].onGas(oxygen, helium, usage),
+  dcw_on_tank: (
+    gas,
+    volume,
+    workingPressure,
+    startPressure,
+    endPressure,
+    usage,
+  ) =>
+    Module["imports"].onTank(
+      gas,
+      volume,
+      workingPressure,
+      startPressure,
+      endPressure,
+      usage,
+    ),
+  dcw_on_sample: (type, value, tank) =>
+    Module["imports"].onSample(type, value, tank),
 });

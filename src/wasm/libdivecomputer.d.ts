@@ -1,8 +1,10 @@
+import type { DiveTime } from "../parse.js";
+
 /** Address in the WebAssembly memory. Zero is the null pointer. */
 export type Pointer = number;
 
 /** The functions that wasm/download.c calls. A status is a dc_status_t. */
-export interface LibdivecomputerImports {
+export interface DownloadImports {
   setTimeout(milliseconds: number): number;
   read(data: Pointer, size: number, actualOut: Pointer): Promise<number>;
   write(data: Pointer, size: number): Promise<number>;
@@ -10,6 +12,29 @@ export interface LibdivecomputerImports {
   purge(direction: number): number;
   onDive(data: Pointer, size: number, id: Pointer, idSize: number): void;
   isCancelled(): boolean;
+}
+
+/**
+ * The functions that wasm/parse.c calls. Unsigned numbers arrive as signed ones,
+ * so 0xFFFFFFFF is -1.
+ */
+export interface ParserImports {
+  /** The time zone is in seconds east of UTC, or DC_TIMEZONE_NONE. */
+  onStartTime(time: Omit<DiveTime, "utcOffset">, timezone: number): void;
+  /** The type is a dc_field_type_t. */
+  onValue(type: number, value: number): void;
+  /** The usage is a dc_usage_t. */
+  onGas(oxygen: number, helium: number, usage: number): void;
+  onTank(
+    gas: number,
+    volume: number,
+    workingPressure: number,
+    startPressure: number,
+    endPressure: number,
+    usage: number,
+  ): void;
+  /** The type is a dc_sample_type_t. The tank only matters for a pressure. */
+  onSample(type: number, value: number, tank: number): void;
 }
 
 /** The parts of libdivecomputer that scripts/build-wasm.mjs exports. */
@@ -21,6 +46,9 @@ export interface LibdivecomputerModule {
   _dc_descriptor_get_transports(descriptor: Pointer): number;
   _dcw_download(descriptor: Pointer, transport: number): Promise<number>;
   _dcw_libdivecomputer_commit(): Pointer;
+  _dcw_parse(descriptor: Pointer, data: Pointer, size: number): number;
+  _malloc(size: number): Pointer;
+  _free(address: Pointer): void;
 
   /** Replaced whenever the memory grows, so it must not be kept. */
   HEAPU8: Uint8Array<ArrayBuffer>;
@@ -31,6 +59,6 @@ export interface LibdivecomputerModule {
 }
 
 export default function createLibdivecomputer(options?: {
-  /** Only needed for downloads. */
-  imports?: LibdivecomputerImports;
+  /** Only needed for downloading and parsing. */
+  imports?: DownloadImports | ParserImports;
 }): Promise<LibdivecomputerModule>;

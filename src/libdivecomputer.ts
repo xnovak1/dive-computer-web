@@ -1,7 +1,8 @@
-import type { Transport } from "./models.js";
+import type { Model, Transport } from "./models.js";
 import createLibdivecomputer, {
-  type LibdivecomputerImports,
+  type DownloadImports,
   type LibdivecomputerModule,
+  type ParserImports,
   type Pointer,
 } from "./wasm/libdivecomputer.js";
 
@@ -49,7 +50,7 @@ export function assertBrowserSupport(): void {
 }
 
 export async function loadLibdivecomputer(
-  imports?: LibdivecomputerImports,
+  imports?: DownloadImports | ParserImports,
 ): Promise<LibdivecomputerModule> {
   assertBrowserSupport();
   return createLibdivecomputer(imports && { imports });
@@ -75,6 +76,21 @@ export function listDescriptors(lib: LibdivecomputerModule): Pointer[] {
     checkStatus(status);
     descriptors.push(lib.getValue(out, "*"));
   }
+}
+
+/** Returns the dc_descriptor_t of a model, or throws if there is none. */
+export function findDescriptor(
+  lib: LibdivecomputerModule,
+  model: Model,
+): Pointer {
+  const descriptor = listDescriptors(lib).find((candidate) => {
+    const { vendor, product } = readName(lib, candidate);
+    return vendor === model.vendor && product === model.product;
+  });
+  if (descriptor === undefined) {
+    throw new Error(`Unknown model: ${model.vendor} ${model.product}`);
+  }
+  return descriptor;
 }
 
 export function readName(lib: LibdivecomputerModule, descriptor: Pointer) {
