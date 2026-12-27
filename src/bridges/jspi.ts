@@ -3,9 +3,8 @@ import {
   assertBrowserSupport,
   checkStatus,
   DC_STATUS,
-  listDescriptors,
+  findDescriptor,
   loadLibdivecomputer,
-  readName,
   TRANSPORT_BITS,
 } from "../libdivecomputer.js";
 import type { Model } from "../models.js";
@@ -78,13 +77,7 @@ async function prepare(model: Model): Promise<RunDownload> {
     isCancelled: () => request.isCancelled(),
   });
 
-  const descriptor = listDescriptors(lib).find((candidate) => {
-    const { vendor, product } = readName(lib, candidate);
-    return vendor === model.vendor && product === model.product;
-  });
-  if (descriptor === undefined) {
-    throw new Error(`Unknown model: ${model.vendor} ${model.product}`);
-  }
+  const descriptor = findDescriptor(lib, model);
   return async (downloadRequest) => {
     request = downloadRequest;
     const status = await lib._dcw_download(

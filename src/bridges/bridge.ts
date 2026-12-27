@@ -23,10 +23,13 @@ export interface Bridge {
  */
 export type RunDownload = (request: DownloadRequest) => Promise<void>;
 
+/** A dive as the dive computer delivers it, before it is parsed. */
+export type RawDive = Omit<Dive, "parsed">;
+
 export interface DownloadRequest {
   transport: OpenTransport;
   /** Called for each dive as it arrives, newest first. */
-  onDive(dive: Dive): void;
+  onDive(dive: RawDive): void;
   /** Checked regularly. Once true, the download stops early. */
   isCancelled(): boolean;
 }

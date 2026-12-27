@@ -1,2 +1,4 @@
 .claude/
 libdivecomputer/
+# Recordings are committed as they were saved.
+test/recordings/

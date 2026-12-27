@@ -13,3 +13,10 @@
 #define HAVE_STRERROR_R 1
 #define HAVE_STRUCT_TM_TM_GMTOFF 1
 #define HAVE_TIMEGM 1
+
+/*
+ * Some dive computers record the time in UTC, and libdivecomputer converts it to
+ * the time zone of the computer it runs on. That is the wrong one for a dive
+ * logged abroad, so those times stay in UTC (ADR 0006).
+ */
+#define localtime_r gmtime_r

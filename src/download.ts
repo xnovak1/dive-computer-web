@@ -1,6 +1,7 @@
-import type { Bridge } from "./bridges/bridge.js";
+import type { Bridge, RawDive } from "./bridges/bridge.js";
 import { jspiBridge } from "./bridges/jspi.js";
 import type { Model } from "./models.js";
+import { prepareParser, type ParsedDive, type ParseRawData } from "./parse.js";
 import type { ChooseDiveComputer } from "./transport.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
 
@@ -11,8 +12,16 @@ export interface Dive {
    * every download, so it can be used to ignore dives received twice.
    */
   id: string;
-  /** The original bytes, exactly as the dive computer delivered them. */
+  /**
+   * The original bytes, exactly as the dive computer delivered them. Store them
+   * to be able to parse the dive again with `parseDive`.
+   */
   rawData: Uint8Array;
+  /**
+   * The dive in parsed form. Absent if the raw dive data is unreadable, in which
+   * case `parseDive` tells why.
+   */
+  parsed?: ParsedDive;
 }
 
 /**
@@ -39,11 +48,12 @@ export async function* downloadThrough(
   // device picker shortly after a user action.
   const chosen = await choose();
   const runDownload = await bridge.prepare(model);
+  const parse = await prepareParser(model);
   const transport = await chosen.connect();
 
   // The dives are queued, so a slow application does not hold up the dive
   // computer until it gives up.
-  const arrived: Dive[] = [];
+  const arrived: RawDive[] = [];
   let wake = () => {};
   let running = true;
   let cancelled = false;
@@ -67,7 +77,7 @@ export async function* downloadThrough(
     for (;;) {
       const dive = arrived.shift();
       if (dive) {
-        yield dive;
+        yield addParsedForm(dive, parse);
       } else if (running) {
         await new Promise<void>((resolve) => (wake = resolve));
       } else {
@@ -78,5 +88,14 @@ export async function* downloadThrough(
   } finally {
     cancelled = true;
     await finished.catch(() => {});
+  }
+}
+
+function addParsedForm(dive: RawDive, parse: ParseRawData): Dive {
+  try {
+    return { ...dive, parsed: parse(dive.rawData) };
+  } catch {
+    // The raw dive data is still good, and so are the other dives.
+    return dive;
   }
 }

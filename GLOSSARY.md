@@ -54,6 +54,14 @@ _Avoid_: Log, session
 The original bytes of one **Dive**, exactly as the **Dive computer** delivered them.
 _Avoid_: Binary, blob
 
+**Parsed dive**:
+The values of one **Dive**, such as depths and gases, read from its **Raw dive data**.
+_Avoid_: Decoded dive, dive details
+
+**Sample**:
+What the **Dive computer** measured at one moment of a **Dive**.
+_Avoid_: Data point, waypoint
+
 ### Downloading
 
 **Download**:

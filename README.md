@@ -12,12 +12,32 @@ const model = models.find(({ product }) => product === "Peregrine");
 
 button.onclick = async () => {
   for await (const dive of downloadDives(model)) {
-    console.log(dive.id, dive.rawData);
+    console.log(dive.id, dive.parsed?.startTime, dive.parsed?.maxDepth);
   }
 };
 ```
 
 `downloadDives` opens the browser's device picker, so call it and start the loop in a click handler. Dives arrive newest first. If a download fails, the dives it already delivered are still good, but older ones may be missing.
+
+### Parsed dives
+
+`dive.parsed` holds the start time, duration, depths, temperatures, dive mode, gases, tanks and samples of a dive.
+
+- **Units:** metres, seconds, degrees Celsius, bar and litres. Gases are fractions from 0 to 1.
+- **Missing values:** a value that the dive computer did not record is absent, never zero.
+- **Times:** the start time is the local time of the dive, as separate fields and not as a `Date`. `utcOffset` is only there if the dive computer recorded its time zone, which the Peregrine does not. A few models only record UTC. Their times are in UTC, with a `utcOffset` of 0.
+
+Store `dive.rawData` and the model to parse a dive again later, without the dive computer:
+
+```ts
+import { parseDive } from "dive-computer-web";
+
+const parsed = await parseDive(model, rawData);
+```
+
+If the raw dive data is unreadable, `dive.parsed` is absent and `parseDive` rejects with the reason.
+
+### Models
 
 So far it can only attempt Shearwater models over Bluetooth, all of them untested models, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. Dives have been downloaded from a real Shearwater Peregrine, at about 20 seconds per dive in Chrome on Windows 10.
 
@@ -70,3 +90,11 @@ for await (const dive of downloadThrough(
 ```
 
 `downloadThrough` is what `downloadDives` runs internally, with the bridge and the dive computer left open. The replay fails as soon as the library does something that is not in the recording, such as sending different bytes. That error only reaches a loop that runs to the end, not one that is left early. Replay tests run with every bridge in `test/bridges.ts`.
+
+The recordings in `test/recordings` are replayed by `test/recordings.test.ts`. Next to each one is a `.dives.json` file with the dives it has to deliver, raw and parsed. To add a recording:
+
+1. Save it there without changing it.
+2. Run `npm test`, which writes the `.dives.json` file.
+3. Compare the values in that file with what the dive computer shows, and commit both files.
+
+After an intended change to the parsed form, `npm test -- -u` writes the files again. `fake-peregrine.json` was made with the fake in `test/fakes/peregrine.ts`, not with a real dive computer.

@@ -3,12 +3,12 @@ import { downloadThrough } from "../src/download.js";
 import {
   downloadDives,
   listModels,
-  type Dive,
   type Model,
   type Transport,
 } from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
+import { createDiveItem } from "./dive-item.js";
 
 const TRANSPORT_NAMES: Record<Transport, string> = {
   ble: "Bluetooth Low Energy",
@@ -106,15 +106,4 @@ function setControlsDisabled(disabled: boolean): void {
   for (const button of rows.querySelectorAll("button")) {
     button.disabled = disabled;
   }
-}
-
-/** Shows a dive with a link to save its raw dive data. */
-function createDiveItem({ id, rawData }: Dive): HTMLLIElement {
-  const item = document.createElement("li");
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([rawData.slice()]));
-  link.download = `${id}.bin`;
-  link.textContent = id;
-  item.append(link, ` (${rawData.length} bytes)`);
-  return item;
 }
