@@ -17,6 +17,8 @@ dc_status_t dcw_write (const void *data, size_t size);
 dc_status_t dcw_sleep (unsigned int milliseconds);
 dc_status_t dcw_purge (dc_direction_t direction);
 void dcw_on_dive (const unsigned char *data, unsigned int size, const unsigned char *id, unsigned int id_size);
+void dcw_on_progress (double fraction);
+void dcw_on_dive_computer (unsigned int model, unsigned int firmware, unsigned int serial);
 int dcw_is_cancelled (void);
 
 static dc_status_t
@@ -92,6 +94,18 @@ on_dive (const unsigned char *data, unsigned int size, const unsigned char *fing
 	return !dcw_is_cancelled ();
 }
 
+static void
+on_event (dc_device_t *device, dc_event_type_t event, const void *data, void *userdata)
+{
+	if (event == DC_EVENT_PROGRESS) {
+		const dc_event_progress_t *progress = data;
+		dcw_on_progress ((double) progress->current / progress->maximum);
+	} else if (event == DC_EVENT_DEVINFO) {
+		const dc_event_devinfo_t *info = data;
+		dcw_on_dive_computer (info->model, info->firmware, info->serial);
+	}
+}
+
 static int
 is_cancelled (void *userdata)
 {
@@ -118,6 +132,7 @@ dcw_download (dc_descriptor_t *descriptor, dc_transport_t transport)
 	status = dc_device_open (&device, NULL, descriptor, iostream);
 	if (status == DC_STATUS_SUCCESS) {
 		dc_device_set_cancel (device, is_cancelled, NULL);
+		dc_device_set_events (device, DC_EVENT_PROGRESS | DC_EVENT_DEVINFO, on_event, NULL);
 		status = dc_device_foreach (device, on_dive, NULL);
 		/* Ends the session, also after an error: without it the Peregrine keeps
 		 * waiting and cannot be connected again. Every dive has been handled by

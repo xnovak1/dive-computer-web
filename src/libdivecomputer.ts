@@ -16,6 +16,7 @@ export const DC_STATUS = {
   IO: -6,
   TIMEOUT: -7,
   PROTOCOL: -8,
+  CANCELLED: -10,
 } as const;
 
 /** The values of dc_transport_t for the transports this library offers. */
@@ -36,7 +37,7 @@ const STATUS_NAMES: Readonly<Record<number, string>> = {
   [DC_STATUS.TIMEOUT]: "timeout",
   [DC_STATUS.PROTOCOL]: "protocol error",
   [-9]: "unreadable data",
-  [-10]: "cancelled",
+  [DC_STATUS.CANCELLED]: "cancelled",
 };
 
 /** Throws a clear error if this browser cannot run the WebAssembly file. */

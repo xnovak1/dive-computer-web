@@ -1,5 +1,6 @@
 import type { Bridge, RawDive } from "./bridges/bridge.js";
 import { jspiBridge } from "./bridges/jspi.js";
+import type { DiveComputerDetails } from "./dive-computer-details.js";
 import type { Model } from "./models.js";
 import { prepareParser, type ParsedDive, type ParseRawData } from "./parse.js";
 import type { ChooseDiveComputer } from "./transport.js";
@@ -24,6 +25,35 @@ export interface Dive {
   parsed?: ParsedDive;
 }
 
+export interface DownloadOptions {
+  /**
+   * Cancels the download when it is aborted. The loop still gets the dives that
+   * have arrived by then, and rejects with the reason of the signal, which is an
+   * `AbortError` by default.
+   *
+   * A cancel while the dive computer is connecting takes effect once that has
+   * succeeded or failed, because dropping the connection halfway can leave the
+   * dive computer unreachable.
+   */
+  signal?: AbortSignal;
+  /**
+   * Called often during the download, with how much of it is done, from 0 to 1.
+   *
+   * This is an estimate. It can go down while the dive computer is still sending
+   * its list of dives. After that, some models only move it once per dive, because
+   * they do not tell the size of a dive in advance.
+   */
+  onProgress?(fraction: number): void;
+  /** Called once the connected dive computer has told what it is. */
+  onDiveComputer?(details: DiveComputerDetails): void;
+}
+
+/** The options of a download that does not have to be a complete one. */
+export interface RunOptions extends DownloadOptions {
+  /** Stops the download as soon as it has this many of the newest dives. */
+  maxDives?: number | undefined;
+}
+
 /**
  * Downloads the dives of a dive computer, newest first. Each dive is delivered as
  * it arrives.
@@ -33,27 +63,53 @@ export interface Dive {
  */
 export function downloadDives(
   model: Model,
+  options?: DownloadOptions,
 ): AsyncGenerator<Dive, void, undefined> {
-  return downloadThrough(jspiBridge, () => chooseBluetooth(model), model);
+  return downloadThrough(
+    jspiBridge,
+    () => chooseBluetooth(model),
+    model,
+    options,
+  );
 }
 
-/**
- * Runs a download with a specific bridge and way of choosing a dive computer. It
- * can be limited to the newest dives, and then stops as soon as it has them.
- */
+/** Runs a download with a specific bridge and way of choosing a dive computer. */
 export async function* downloadThrough(
   bridge: Bridge,
   choose: ChooseDiveComputer,
   model: Model,
-  maxDives = Infinity,
+  options: RunOptions = {},
 ): AsyncGenerator<Dive, void, undefined> {
+  const { signal } = options;
+  signal?.throwIfAborted();
+  try {
+    yield* deliverDives(bridge, choose, model, options);
+  } catch (error) {
+    // After a cancel, it does not matter what else went wrong.
+    signal?.throwIfAborted();
+    throw error;
+  }
+  // Even if every dive arrived, a cancelled download is not a complete one.
+  signal?.throwIfAborted();
+}
+
+async function* deliverDives(
+  bridge: Bridge,
+  choose: ChooseDiveComputer,
+  model: Model,
+  options: RunOptions,
+): AsyncGenerator<Dive, void, undefined> {
+  const { signal, maxDives = Infinity } = options;
   bridge.assertSupported();
   // Comes before anything else is awaited, because browsers only show the
   // device picker shortly after a user action.
   const chosen = await choose();
   const runDownload = await bridge.prepare(model);
   const parse = await prepareParser(model);
+  signal?.throwIfAborted();
   const transport = await chosen.connect();
+  const cancelRead = () => transport.cancelRead();
+  signal?.addEventListener("abort", cancelRead);
 
   // The dives are queued, so a slow application does not hold up the dive
   // computer until it gives up.
@@ -71,7 +127,11 @@ export async function* downloadThrough(
       if (++arrivedCount >= maxDives) stopRequested = true;
       wake();
     },
-    isCancelled: () => stopRequested,
+    onProgress: (fraction) =>
+      callApplication(() => options.onProgress?.(fraction)),
+    onDiveComputer: (details) =>
+      callApplication(() => options.onDiveComputer?.(details)),
+    isCancelled: () => stopRequested || (signal?.aborted ?? false),
   })
     .finally(() => transport.close())
     .finally(() => {
@@ -96,6 +156,19 @@ export async function* downloadThrough(
   } finally {
     stopRequested = true;
     await finished.catch(() => {});
+    signal?.removeEventListener("abort", cancelRead);
+  }
+}
+
+/**
+ * Reports an error of the application like one in an event listener. Thrown into
+ * libdivecomputer, it would keep it from ending its session.
+ */
+function callApplication(callback: () => void): void {
+  try {
+    callback();
+  } catch (error) {
+    reportError(error);
   }
 }
 

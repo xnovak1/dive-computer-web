@@ -1,3 +1,4 @@
+import { prepareDetails } from "../dive-computer-details.js";
 import { toHex } from "../hex.js";
 import {
   assertBrowserSupport,
@@ -17,6 +18,12 @@ import type { Bridge, DownloadRequest, RunDownload } from "./bridge.js";
 
 /** The bit of dc_direction_t for received bytes. */
 const DC_DIRECTION_INPUT = 1;
+
+const FAILURE_STATUS: Readonly<Record<TransportError["reason"], number>> = {
+  timeout: DC_STATUS.TIMEOUT,
+  disconnected: DC_STATUS.IO,
+  cancelled: DC_STATUS.CANCELLED,
+};
 
 /**
  * Suspends the WebAssembly code while a transport works, using JavaScript
@@ -39,8 +46,8 @@ async function prepare(model: Model): Promise<RunDownload> {
       return (await action()) ?? DC_STATUS.SUCCESS;
     } catch (error) {
       const status =
-        error instanceof TransportError && error.reason === "timeout"
-          ? DC_STATUS.TIMEOUT
+        error instanceof TransportError
+          ? FAILURE_STATUS[error.reason]
           : DC_STATUS.IO;
       failures.set(status, error);
       return status;
@@ -74,10 +81,14 @@ async function prepare(model: Model): Promise<RunDownload> {
         id: toHex(copyBytes(lib, id, idSize)),
         rawData: copyBytes(lib, data, size),
       }),
+    onProgress: (fraction) => request.onProgress(fraction),
+    onDiveComputer: (...numbers) =>
+      request.onDiveComputer(readDetails(...numbers)),
     isCancelled: () => request.isCancelled(),
   });
 
   const descriptor = findDescriptor(lib, model);
+  const readDetails = prepareDetails(lib, descriptor);
   return async (downloadRequest) => {
     request = downloadRequest;
     const status = await lib._dcw_download(

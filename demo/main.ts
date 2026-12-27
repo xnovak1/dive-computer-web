@@ -3,6 +3,8 @@ import { downloadThrough } from "../src/download.js";
 import {
   downloadDives,
   listModels,
+  type DiveComputerDetails,
+  type DownloadOptions,
   type Model,
   type Transport,
 } from "../src/index.js";
@@ -20,6 +22,11 @@ const TRANSPORT_NAMES: Record<Transport, string> = {
 const status = document.querySelector("#status")!;
 const rows = document.querySelector("#models")!;
 const downloadStatus = document.querySelector("#download-status")!;
+const diveComputerText = document.querySelector("#dive-computer")!;
+const runningDownload =
+  document.querySelector<HTMLElement>("#running-download")!;
+const progressBar = document.querySelector<HTMLProgressElement>("#progress")!;
+const cancelButton = document.querySelector<HTMLButtonElement>("#cancel")!;
 const diveList = document.querySelector("#dives")!;
 const recordOption = document.querySelector<HTMLInputElement>("#record")!;
 const maxDivesInput = document.querySelector<HTMLInputElement>("#max-dives")!;
@@ -70,28 +77,63 @@ async function download(model: Model): Promise<void> {
   }
   diveList.replaceChildren();
   recordingSection.hidden = true;
+  diveComputerText.textContent = "";
   downloadStatus.textContent = `Connecting to the ${model.product}…`;
+  const controller = new AbortController();
+  cancelButton.onclick = () => {
+    controller.abort();
+    cancelButton.disabled = true;
+    downloadStatus.textContent = "Cancelling…";
+  };
+  cancelButton.disabled = false;
+  // Without a value, the bar only shows that something is going on.
+  progressBar.removeAttribute("value");
+  runningDownload.hidden = false;
   downloadStatus.scrollIntoView({ block: "center" });
   let count = 0;
+  const options: DownloadOptions = {
+    signal: controller.signal,
+    onProgress: (fraction) => (progressBar.value = fraction),
+    onDiveComputer: (details) =>
+      (diveComputerText.textContent = describeDiveComputer(details)),
+  };
   try {
     const dives = recordOption.checked
-      ? downloadAndRecord(model)
-      : downloadDives(model);
+      ? downloadAndRecord(model, options)
+      : downloadDives(model, options);
     for await (const dive of dives) {
       diveList.append(createDiveItem(dive));
       downloadStatus.textContent = `Downloading… ${++count} dives so far`;
     }
     downloadStatus.textContent = `Download complete: ${count} dives`;
   } catch (error) {
-    console.error(error);
-    downloadStatus.textContent = `Download failed after ${count} dives: ${String(error)}`;
+    if (controller.signal.aborted) {
+      downloadStatus.textContent = `Download cancelled after ${count} dives`;
+    } else {
+      console.error(error);
+      downloadStatus.textContent = `Download failed after ${count} dives: ${String(error)}`;
+    }
   } finally {
+    runningDownload.hidden = true;
     setControlsDisabled(false);
   }
 }
 
+function describeDiveComputer(details: DiveComputerDetails): string {
+  const { model, serialNumber, firmware } = details;
+  return [
+    model ? `${model.vendor} ${model.product}` : "Unknown model",
+    // The way Shearwater writes it, whose models are the only ones that work yet.
+    serialNumber !== undefined &&
+      `serial number ${serialNumber.toString(16).toUpperCase().padStart(8, "0")}`,
+    firmware !== undefined && `firmware ${firmware}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** Downloads like downloadDives, and offers the recording at the end. */
-function downloadAndRecord(model: Model) {
+function downloadAndRecord(model: Model, options: DownloadOptions) {
   const maxDives = maxDivesInput.value
     ? maxDivesInput.valueAsNumber
     : undefined;
@@ -101,7 +143,10 @@ function downloadAndRecord(model: Model) {
     offerRecording,
     maxDives,
   );
-  return downloadThrough(jspiBridge, choose, model, maxDives);
+  return downloadThrough(jspiBridge, choose, model, {
+    ...options,
+    maxDives,
+  });
 }
 
 /** Also called after a failed download, whose recording is just as useful. */
