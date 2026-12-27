@@ -6,7 +6,6 @@ import {
   parseDive,
   type Dive,
   type DiveComputerDetails,
-  type DiveComputerErrorCode,
   type Model,
 } from "../src/index.js";
 import { FakeBluetooth, fromHex } from "./fakes/bluetooth.js";
@@ -18,6 +17,7 @@ import {
   FakePeregrine,
   PEREGRINE,
   PEREGRINE_BLUETOOTH,
+  type Failure,
 } from "./fakes/peregrine.js";
 import { PEREGRINE_DIVE } from "./fakes/shearwater-dive.js";
 
@@ -88,7 +88,7 @@ test("times out when the dive computer never answers, without freezing the page"
 });
 
 test.each(FAILURES)(
-  "delivers the dives that arrived before a failure, then fails with $code",
+  "delivers the dives that arrived before a failure, then disconnects and fails with $code",
   async ({ code, cause, arrivedDives }) => {
     const peregrine = new FakePeregrine([
       createDive("6a000002", 1000),
@@ -311,22 +311,6 @@ test("fails clearly in a browser without Web Bluetooth", async () => {
   });
 });
 
-test("fails clearly for a model that cannot be reached over Bluetooth", async () => {
-  const { bluetooth } = new FakePeregrine([]);
-  bluetooth.install();
-
-  await expect(
-    collect(
-      downloadDives({
-        vendor: "Suunto",
-        product: "Vyper",
-        transports: ["serial"],
-      }),
-    ),
-  ).rejects.toMatchObject({ code: "unsupportedTransport" });
-  expect(bluetooth.pickers).toEqual([]);
-});
-
 test("fails clearly when the diver chooses no dive computer", async () => {
   const { bluetooth } = new FakePeregrine([]);
   bluetooth.closeNextPicker();
@@ -370,6 +354,35 @@ test("does not connect when the download cannot start", async () => {
 
   expect(bluetooth.pickers).toHaveLength(1);
   expect(bluetooth.history).toEqual([]);
+});
+
+test("fails with protocolError when the dive computer refuses a request", async () => {
+  const peregrine = new FakePeregrine([]);
+  peregrine.beforeReply = () => {
+    // The Peregrine does not support reading the serial number.
+    peregrine.bluetooth.notify(fromHex("010001ff04007f2231c0"));
+    return false;
+  };
+  peregrine.bluetooth.install();
+
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+    code: "protocolError",
+    message: expect.stringContaining("unsupported operation") as string,
+  });
+});
+
+test("tells the failure that ended the download, not one of the closing message", async () => {
+  const peregrine = new FakePeregrine([]);
+  peregrine.beforeReply = () => {
+    peregrine.bluetooth.disconnect();
+    throw new DOMException("GATT operation failed.", "NotSupportedError");
+  };
+  peregrine.bluetooth.install();
+
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+    code: "connectionLost",
+    cause: { cause: { message: "GATT operation failed." } },
+  });
 });
 
 test("does not blame a lost connection for an earlier protocol error", async () => {
@@ -431,11 +444,7 @@ test("a new download works after the application has abandoned one", async () =>
   expect(await collect(downloadDives(PEREGRINE))).toHaveLength(2);
 });
 
-const ALL_FAILURES: {
-  code: DiveComputerErrorCode;
-  cause: (peregrine: FakePeregrine) => void;
-  model?: Model;
-}[] = [
+const ALL_FAILURES: (Failure & { model?: Model })[] = [
   {
     code: "unsupportedTransport",
     cause: () => {},
@@ -467,7 +476,6 @@ test.each(ALL_FAILURES)(
       await collect(downloadDives(model));
     } catch (error) {
       expect(error).toMatchObject({ code });
-      peregrine.serialNumber = "00000000";
       dives = await collect(downloadDives(PEREGRINE));
     }
 

@@ -10,7 +10,6 @@ import { replay } from "../src/replay.js";
 import type { ChooseDiveComputer } from "../src/transport.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
 import { BRIDGES } from "./bridges.js";
-import { watchWebAssemblyMemory } from "./fakes/browser.js";
 import {
   CLOSING_MESSAGE,
   createDive,
@@ -18,6 +17,7 @@ import {
   FakePeregrine,
   PEREGRINE,
 } from "./fakes/peregrine.js";
+import { watchWebAssemblyMemory } from "./webassembly-memory.js";
 
 describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   function recordDownload(
@@ -352,23 +352,37 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       const peregrine = new FakePeregrine([newest, oldest]);
       cause(peregrine);
       const failed = await recordDownload(peregrine);
-      const checkMemory = watchWebAssemblyMemory();
-
       const replayed = await replayDownload(failed.recording);
 
       expect(replayed).toMatchObject({
         dives: all.slice(0, arrivedDives),
         error: { name: "DiveComputerError", code },
       });
-      // One for the download and one for parsing the dives. The browser may need
-      // more than one attempt, but this fails if anything holds on to them.
-      await vi.waitFor(async () =>
-        expect(await checkMemory()).toEqual({ loaded: 2, kept: 0 }),
-      );
       expect(await replayDownload(complete.recording)).toEqual({
         dives: all,
         error: undefined,
       });
+    },
+  );
+
+  test.each(FAILURES)(
+    "a failure with $code releases the memory, even if the application keeps the error",
+    async ({ code, cause }) => {
+      const peregrine = new FakePeregrine([
+        createDive("6a000002", 1000),
+        createDive("69000001", 300),
+      ]);
+      cause(peregrine);
+      peregrine.bluetooth.install();
+      const checkMemoryIsReleased = watchWebAssemblyMemory();
+
+      const { error } = await run(
+        downloadThrough(bridge, () => chooseBluetooth(PEREGRINE), PEREGRINE),
+      );
+
+      // The browser may need more than one attempt.
+      await vi.waitFor(checkMemoryIsReleased);
+      expect(error).toMatchObject({ code });
     },
   );
 

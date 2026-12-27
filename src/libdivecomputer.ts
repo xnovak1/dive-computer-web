@@ -108,19 +108,25 @@ export function readName(lib: LibdivecomputerModule, descriptor: Pointer) {
   };
 }
 
-/** Throws if the status is an error. The cause says what led to it, if known. */
-export function checkStatus(status: number, cause?: unknown): void {
-  if (status !== DC_STATUS.SUCCESS) throw toError(status, cause);
+/** Throws if the status is an error. */
+function checkStatus(status: number): void {
+  if (status !== DC_STATUS.SUCCESS) {
+    throw new Error(`libdivecomputer failed (${describeStatus(status)})`);
+  }
 }
 
-function toError(status: number, cause: unknown): Error {
+/**
+ * Returns the error for the status that a download failed with. The cause is what
+ * led to it, if known.
+ */
+export function createDownloadError(status: number, cause?: unknown): Error {
   const detail = describeStatus(status);
   const options = cause === undefined ? undefined : { cause };
   switch (status) {
     case DC_STATUS.IO:
       return new DiveComputerError(
         "connectionLost",
-        `The connection to the dive computer was lost, and may have to be restarted on the dive computer (${detail})`,
+        `The connection to the dive computer was lost. Bluetooth may have to be restarted on the dive computer (${detail})`,
         options,
       );
     case DC_STATUS.TIMEOUT:
@@ -135,6 +141,7 @@ function toError(status: number, cause: unknown): Error {
         `The dive computer sent unreadable data (${detail})`,
         options,
       );
+    // The application gets the reason of its signal instead.
     case DC_STATUS.CANCELLED:
       return new DOMException("The download was cancelled", "AbortError");
     // Drivers use every other status, too, when the dive computer refuses a

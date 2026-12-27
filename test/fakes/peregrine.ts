@@ -16,15 +16,14 @@ export const PEREGRINE_BLUETOOTH = {
   characteristic: "27b7570b-359e-45a3-91bb-cf7e70049bd2",
 };
 
-/**
- * What can go wrong after connecting to a logbook of two dives. Each also works
- * a second time, and all but the last one happen in the middle of the second dive.
- */
-export const FAILURES: {
+/** A failure that happens once, so that the next download can work. */
+export interface Failure {
   code: DiveComputerErrorCode;
   cause: (peregrine: FakePeregrine) => void;
-  arrivedDives: number;
-}[] = [
+}
+
+/** What can go wrong while downloading a logbook of two dives. */
+export const FAILURES: (Failure & { arrivedDives: number })[] = [
   {
     code: "connectionLost",
     cause: (peregrine) => peregrine.disconnectInSecondDive(),
@@ -42,7 +41,7 @@ export const FAILURES: {
   },
   {
     code: "unreadableData",
-    cause: (peregrine) => (peregrine.serialNumber = "nonsense"),
+    cause: (peregrine) => peregrine.sendUnreadableSerialNumber(),
     arrivedDives: 0,
   },
 ];
@@ -70,7 +69,7 @@ export class FakePeregrine {
   /** How long each reply takes, in milliseconds. */
   replyDelay = 0;
 
-  /** As sent: eight hexadecimal digits. Any others are unreadable. */
+  /** As sent: eight hexadecimal digits. */
   serialNumber = "00000000";
 
   /** The number that stands for the model, which is 9 for the Peregrine. */
@@ -107,6 +106,16 @@ export class FakePeregrine {
     this.#insteadOfReplyInSecondDive(() =>
       this.bluetooth.notify(fromHex("0100aaaaaaaac0")),
     );
+  }
+
+  /** Sends letters once that are not hexadecimal digits: "nonsense". */
+  sendUnreadableSerialNumber(): void {
+    // Every download starts with the request for the serial number.
+    this.beforeReply = () => {
+      this.beforeReply = () => true;
+      this.bluetooth.notify(fromHex("010001ff0c006280106e6f6e73656e7365c0"));
+      return false;
+    };
   }
 
   #insteadOfReplyInSecondDive(action: () => void): void {

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 
 import type { Model } from "../src/index.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
@@ -58,6 +58,25 @@ test("disconnects when the chosen device lacks the expected service", async () =
 
   await expect(connect()).rejects.toThrow("No such service");
   expect(bluetooth.connected).toBe(false);
+});
+
+test("gives up on a connection that is never opened, and closes it if it opens later", async () => {
+  const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
+  const goOn = bluetooth.stallNextConnection();
+  const chosen = await chooseBluetooth(PEREGRINE);
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+
+  const connection = chosen.connect();
+  const failure = expect(connection).rejects.toMatchObject({
+    reason: "timeout",
+  });
+  await vi.advanceTimersByTimeAsync(30_000);
+  await failure;
+
+  goOn();
+  await vi.runAllTimersAsync();
+  expect(bluetooth.history).toEqual(["connect", "disconnect"]);
 });
 
 test("returns exactly one packet per read, queuing those that arrive between reads", async () => {

@@ -67,8 +67,7 @@ export interface LimitedDownloadOptions extends DownloadOptions {
  * user action such as a click. Leaving the loop early stops the download.
  *
  * Only one download can run at a time. After a failure the connection is closed,
- * and a new download can start right away. Expected failures are
- * `DiveComputerError`s.
+ * and a new download can start. Expected failures are `DiveComputerError`s.
  */
 export function downloadDives(
   model: Model,
@@ -119,7 +118,7 @@ async function* deliverDives(
     );
   }
   isDownloading = true;
-  const { runDownload, parse, transport } = await start(
+  const { runDownload, parse, transport } = await prepareAndConnect(
     bridge,
     choose,
     model,
@@ -182,8 +181,8 @@ async function* deliverDives(
   }
 }
 
-/** Does everything up to and including connecting to the dive computer. */
-async function start(
+/** Does everything that comes before the download itself. */
+async function prepareAndConnect(
   bridge: Bridge,
   choose: ChooseDiveComputer,
   model: Model,
@@ -205,7 +204,7 @@ async function connect(chosen: ChosenDiveComputer): Promise<OpenTransport> {
   } catch (error) {
     throw new DiveComputerError(
       "connectionFailed",
-      "Could not connect to the dive computer, whose connection may have to be restarted",
+      "Could not connect to the dive computer. Bluetooth may have to be restarted on it",
       { cause: error },
     );
   }

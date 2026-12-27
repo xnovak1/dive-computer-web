@@ -20,7 +20,7 @@ export class FakeBluetooth {
   /** Everything that happened on the radio, in order. */
   readonly history: string[] = [];
   connected = false;
-  /** Called when the diver chooses. Throws if there is no choice. */
+  /** Called when the diver chooses. Throws if the diver chooses nothing. */
   onChoose = () => {};
   /** Called when the page has connected, before it knows. */
   onConnect = () => {};
@@ -31,17 +31,22 @@ export class FakeBluetooth {
   readonly #characteristic = new EventTarget();
   #notifying = false;
   #busy = false;
+  #stalled: Promise<void> | undefined;
 
   constructor(peripheral: FakePeripheral) {
     const gatt = {
-      connect: () =>
-        this.#operation(() => {
+      connect: async () => {
+        const stalled = this.#stalled;
+        this.#stalled = undefined;
+        await stalled;
+        return this.#operation(() => {
           this.beforeConnect();
           this.connected = true;
           this.history.push("connect");
           this.onConnect();
           return server;
-        }),
+        });
+      },
       disconnect: () => this.disconnect(),
     };
     Object.defineProperty(gatt, "connected", { get: () => this.connected });
@@ -115,6 +120,13 @@ export class FakeBluetooth {
       this.beforeConnect = () => {};
       throw networkError("Connection attempt failed.");
     };
+  }
+
+  /** Makes the next attempt to connect wait until the returned function is called. */
+  stallNextConnection(): () => void {
+    let goOn = () => {};
+    this.#stalled = new Promise((resolve) => (goOn = resolve));
+    return goOn;
   }
 
   /** Delivers one packet to the page. */

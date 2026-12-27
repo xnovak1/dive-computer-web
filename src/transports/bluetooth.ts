@@ -18,6 +18,12 @@ import {
 const CLOSE_GRACE_MS = 500;
 
 /**
+ * How long connecting may take. Browsers may never give up themselves, and no
+ * other download can start until this one has ended.
+ */
+const CONNECT_TIMEOUT_MS = 30_000;
+
+/**
  * Lets the diver choose a dive computer in the browser's device picker.
  * Must be called during a user action.
  */
@@ -57,8 +63,8 @@ async function requestDevice(
   try {
     return await navigator.bluetooth.requestDevice(options);
   } catch (error) {
-    // Browsers also use this name when Bluetooth is not available. The cause says
-    // which it was.
+    // Browsers also use this name when Bluetooth is not available. Only the
+    // message of the cause tells which it was.
     if (error instanceof DOMException && error.name === "NotFoundError") {
       throw new DiveComputerError(
         "noDiveComputerChosen",
@@ -71,6 +77,30 @@ async function requestDevice(
 }
 
 async function connect(
+  device: BluetoothDevice,
+  known: BluetoothService,
+): Promise<OpenTransport> {
+  const opening = open(device, known);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new TransportError("timeout"));
+      device.gatt!.disconnect();
+      // The browser may still connect later, when nobody is waiting any more.
+      opening.then(
+        (transport) => transport.close(),
+        () => {},
+      );
+    }, CONNECT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([opening, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function open(
   device: BluetoothDevice,
   known: BluetoothService,
 ): Promise<OpenTransport> {
