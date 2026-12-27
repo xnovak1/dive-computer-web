@@ -57,6 +57,10 @@ function createRow(model: Model): HTMLTableRowElement {
 
 async function download(model: Model): Promise<void> {
   setControlsDisabled(true);
+  // Each link keeps the raw dive data of its dive in memory until it is revoked.
+  for (const link of diveList.querySelectorAll("a")) {
+    URL.revokeObjectURL(link.href);
+  }
   diveList.replaceChildren();
   recordingSection.hidden = true;
   downloadStatus.textContent = `Connecting to the ${model.product}…`;
