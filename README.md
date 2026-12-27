@@ -72,7 +72,7 @@ npm run build:wasm
 
 ### Bridges
 
-libdivecomputer waits for bytes, but browser transports cannot wait. A bridge solves this, and several are built to compare them ([ADR 0001](docs/adr/0001-compare-three-bridges-ship-one.md)). Each has its own build of libdivecomputer, made from the same compiled sources. The demo page can switch between them.
+libdivecomputer waits for bytes, but browser transports cannot wait. A bridge solves this, and several are built to compare them ([ADR 0001](docs/adr/0001-compare-three-bridges-ship-one.md)). Each has its own build of libdivecomputer, made from the same compiled sources. The demo page can switch between them, but still needs JSPI to list the models and to make recordings.
 
 | Bridge   | Build in `src/wasm`             | In the package |
 | -------- | ------------------------------- | -------------- |
@@ -84,7 +84,7 @@ The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify brid
 - **`ASYNCIFY`** rewrites every function that may be running while libdivecomputer waits. The `.wasm` file grows from 344 KB to 581 KB, or from 148 KB to 203 KB gzipped.
 - **`ASYNCIFY_IGNORE_INDIRECT`** is off, which is the default. Turning it on would keep the file at 344 KB, but downloads would fail: libdivecomputer calls its drivers and the transport through function pointers, and those functions would not be rewritten. This also means that functions that never wait, such as parsers, are rewritten, because Emscripten cannot tell them apart.
 - **`ASYNCIFY_ONLY`, `ASYNCIFY_REMOVE` and `ASYNCIFY_ADD`** are not used. They could make the file smaller by listing functions by hand, but one mistake breaks a driver, and only the Peregrine's can be tested.
-- **`ASYNCIFY_STACK_SIZE`** is 64 KB instead of the default 4 KB. It limits the saved call stack, and has no effect on the file size. The replays in `test/recordings` need less than 400 bytes, but other drivers may need more, and a download hangs without an error when the space runs out.
+- **`ASYNCIFY_STACK_SIZE`** is 64 KB instead of the default 4 KB. It limits the saved call stack, and has no effect on the file size. Replays of the recordings in `test/recordings` need less than 400 bytes, but other drivers may need more. When the space runs out, the download usually hangs, with an error only in the console.
 - **`-Os`** is used for both builds. With `-O3`, the Asyncify build grows by another 1%.
 
 ### Recordings

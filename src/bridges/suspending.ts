@@ -12,16 +12,23 @@ import type {
   LibdivecomputerModule,
   Pointer,
 } from "../wasm/libdivecomputer.js";
-import type { DownloadRequest, RunDownload } from "./bridge.js";
+import type { Bridge, DownloadRequest, RunDownload } from "./bridge.js";
 
 /** The bit of dc_direction_t for received bytes. */
 const DC_DIRECTION_INPUT = 1;
 
 /**
- * Prepares a download with a build that suspends the WebAssembly code while a
+ * Creates a bridge from a build that suspends the WebAssembly code while a
  * transport works.
  */
-export async function prepareSuspending(
+export function createSuspendingBridge(build: Omit<Bridge, "prepare">): Bridge {
+  return {
+    ...build,
+    prepare: (model) => prepare(build.loadLibdivecomputer, model),
+  };
+}
+
+async function prepare(
   load: LoadLibdivecomputer,
   model: Model,
 ): Promise<RunDownload> {

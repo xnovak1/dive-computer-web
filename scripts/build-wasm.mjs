@@ -1,6 +1,6 @@
 // Compiles libdivecomputer to WebAssembly, once for each bridge, with the
-// Emscripten version pinned in .emscripten-version. The first run installs it into emsdk/<version> in the .git
-// folder, where all worktrees share it.
+// Emscripten version pinned in .emscripten-version. The first run installs it
+// into emsdk/<version> in the .git folder, where all worktrees share it.
 //
 // The sources are compiled directly, because the autotools build fails on the
 // POSIX serial driver.

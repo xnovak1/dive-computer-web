@@ -11,8 +11,8 @@ export interface Bridge {
   /** Throws a clear error if the bridge cannot run in this browser. */
   assertSupported(): void;
   /**
-   * Loads the WebAssembly build made for this bridge. The whole download uses it,
-   * also to parse the dives, so that no other build has to be loaded.
+   * Loads the WebAssembly build made for this bridge. A download also parses the
+   * dives with it, so that it does not depend on the build of another bridge.
    */
   loadLibdivecomputer: LoadLibdivecomputer;
   /**
