@@ -1,0 +1,81 @@
+import createLibdivecomputer, {
+  type LibdivecomputerImports,
+  type LibdivecomputerModule,
+  type Pointer,
+} from "./wasm/libdivecomputer.js";
+
+const POINTER_SIZE = 4;
+const NULL_POINTER = 0;
+
+/** The values of dc_status_t that this library uses. */
+export const DC_STATUS = {
+  SUCCESS: 0,
+  DONE: 1,
+  IO: -6,
+  TIMEOUT: -7,
+  PROTOCOL: -8,
+} as const;
+
+const STATUS_NAMES: Readonly<Record<number, string>> = {
+  [-1]: "unsupported operation",
+  [-2]: "invalid arguments",
+  [-3]: "out of memory",
+  [-4]: "no device found",
+  [-5]: "access denied",
+  [-6]: "input/output error",
+  [-7]: "timeout",
+  [-8]: "protocol error",
+  [-9]: "unreadable data",
+  [-10]: "cancelled",
+};
+
+/** Throws a clear error if this browser cannot run the WebAssembly file. */
+export function assertBrowserSupport(): void {
+  // Everything needs JSPI, because the WebAssembly file is built for it.
+  if (!("Suspending" in WebAssembly)) {
+    throw new Error(
+      "This browser does not support WebAssembly JavaScript Promise Integration (JSPI)",
+    );
+  }
+}
+
+export async function loadLibdivecomputer(
+  imports?: LibdivecomputerImports,
+): Promise<LibdivecomputerModule> {
+  assertBrowserSupport();
+  return createLibdivecomputer(imports && { imports });
+}
+
+/** Lists the dc_descriptor_t of every model. They are never freed. */
+export function listDescriptors(lib: LibdivecomputerModule): Pointer[] {
+  // The iterator is not freed either, because every instance is short-lived.
+  const out = lib.stackAlloc(POINTER_SIZE);
+  checkStatus(lib._dc_descriptor_iterator_new(out, NULL_POINTER));
+  const iterator = lib.getValue(out, "*");
+
+  const descriptors: Pointer[] = [];
+  for (;;) {
+    const status = lib._dc_iterator_next(iterator, out);
+    if (status === DC_STATUS.DONE) return descriptors;
+    checkStatus(status);
+    descriptors.push(lib.getValue(out, "*"));
+  }
+}
+
+export function readName(lib: LibdivecomputerModule, descriptor: Pointer) {
+  return {
+    vendor: lib.UTF8ToString(lib._dc_descriptor_get_vendor(descriptor)),
+    product: lib.UTF8ToString(lib._dc_descriptor_get_product(descriptor)),
+  };
+}
+
+/** Throws if the status is an error. The cause says what led to it, if known. */
+export function checkStatus(status: number, cause?: unknown): void {
+  if (status !== DC_STATUS.SUCCESS) {
+    const name = STATUS_NAMES[status] ?? "unknown error";
+    throw new Error(
+      `libdivecomputer failed with status ${status} (${name})`,
+      cause === undefined ? undefined : { cause },
+    );
+  }
+}

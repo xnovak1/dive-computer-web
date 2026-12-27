@@ -2,6 +2,25 @@
 
 JS library for communicating with physical dive computers
 
+## Usage
+
+```ts
+import { downloadDives, listModels } from "dive-computer-web";
+
+const models = await listModels();
+const model = models.find(({ product }) => product === "Peregrine");
+
+button.onclick = async () => {
+  for await (const dive of downloadDives(model)) {
+    console.log(dive.id, dive.rawData);
+  }
+};
+```
+
+`downloadDives` opens the browser's device picker, so call it and start the loop in a click handler. Dives arrive newest first. If a download fails, the dives it already delivered are still good, but older ones may be missing.
+
+So far this works with Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. No dive has been downloaded from a real dive computer yet.
+
 ## Development
 
 You need Node.js 22.13 or newer and Git. On Linux and macOS you also need Python 3.10 or newer, and on Linux `xz`. On Windows the build downloads its own Python, and all commands work in PowerShell.

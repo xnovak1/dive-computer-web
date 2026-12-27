@@ -1,0 +1,121 @@
+/*
+ * Connects libdivecomputer's custom I/O stream to a transport in JavaScript and
+ * passes out the dives. The functions declared here without a body are
+ * implemented by the bridge, through wasm/imports.js.
+ */
+#include <emscripten/emscripten.h>
+
+#include <libdivecomputer/custom.h>
+#include <libdivecomputer/descriptor.h>
+#include <libdivecomputer/device.h>
+
+dc_status_t dcw_set_timeout (int timeout);
+dc_status_t dcw_read (void *data, size_t size, size_t *actual);
+dc_status_t dcw_write (const void *data, size_t size);
+dc_status_t dcw_sleep (unsigned int milliseconds);
+dc_status_t dcw_purge (dc_direction_t direction);
+void dcw_on_dive (const unsigned char *data, unsigned int size, const unsigned char *id, unsigned int id_size);
+int dcw_is_cancelled (void);
+
+static dc_status_t
+stream_set_timeout (void *userdata, int timeout)
+{
+	return dcw_set_timeout (timeout);
+}
+
+static dc_status_t
+stream_poll (void *userdata, int timeout)
+{
+	return DC_STATUS_UNSUPPORTED;
+}
+
+static dc_status_t
+stream_get_available (void *userdata, size_t *value)
+{
+	return DC_STATUS_UNSUPPORTED;
+}
+
+static dc_status_t
+stream_read (void *userdata, void *data, size_t size, size_t *actual)
+{
+	return dcw_read (data, size, actual);
+}
+
+static dc_status_t
+stream_write (void *userdata, const void *data, size_t size, size_t *actual)
+{
+	dc_status_t status = dcw_write (data, size);
+	*actual = status == DC_STATUS_SUCCESS ? size : 0;
+	return status;
+}
+
+static dc_status_t
+stream_ioctl (void *userdata, unsigned int request, void *data, size_t size)
+{
+	return DC_STATUS_UNSUPPORTED;
+}
+
+static dc_status_t
+stream_purge (void *userdata, dc_direction_t direction)
+{
+	return dcw_purge (direction);
+}
+
+static dc_status_t
+stream_sleep (void *userdata, unsigned int milliseconds)
+{
+	return dcw_sleep (milliseconds);
+}
+
+/*
+ * libdivecomputer ignores calls to missing callbacks and reports success. That
+ * suits the serial port settings, which mean nothing to Bluetooth. Calls that
+ * return data are refused instead, so that no driver works with garbage.
+ */
+static const dc_custom_cbs_t stream_callbacks = {
+	.set_timeout = stream_set_timeout,
+	.get_available = stream_get_available,
+	.poll = stream_poll,
+	.read = stream_read,
+	.write = stream_write,
+	.ioctl = stream_ioctl,
+	.purge = stream_purge,
+	.sleep = stream_sleep,
+};
+
+static int
+on_dive (const unsigned char *data, unsigned int size, const unsigned char *fingerprint, unsigned int fsize, void *userdata)
+{
+	dcw_on_dive (data, size, fingerprint, fsize);
+	return !dcw_is_cancelled ();
+}
+
+static int
+is_cancelled (void *userdata)
+{
+	return dcw_is_cancelled ();
+}
+
+/* Downloads every dive, newest first. This never changes the dive computer (ADR 0005). */
+EMSCRIPTEN_KEEPALIVE dc_status_t
+dcw_download (dc_descriptor_t *descriptor, dc_transport_t transport)
+{
+	dc_iostream_t *iostream = NULL;
+	dc_status_t status = dc_custom_open (&iostream, NULL, transport, &stream_callbacks, NULL);
+	if (status != DC_STATUS_SUCCESS)
+		return status;
+
+	dc_device_t *device = NULL;
+	status = dc_device_open (&device, NULL, descriptor, iostream);
+	if (status == DC_STATUS_SUCCESS) {
+		dc_device_set_cancel (device, is_cancelled, NULL);
+		status = dc_device_foreach (device, on_dive, NULL);
+		/* Ends the session, also after an error: without it the Peregrine keeps
+		 * waiting and cannot be connected again. Every dive has been handled by
+		 * now, so a failure here does not matter. */
+		dc_device_close (device);
+	}
+
+	dc_iostream_close (iostream);
+	return status;
+}
