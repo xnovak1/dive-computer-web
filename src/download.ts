@@ -49,7 +49,8 @@ export interface DownloadOptions {
   /**
    * The marker of the last complete download from this dive computer. The download
    * stops at the dives that were there by then. A marker from another dive computer
-   * is ignored, so that no dive is skipped.
+   * is ignored, so that no dive is skipped. So is one from the same dive computer if
+   * it was taken for another model.
    */
   marker?: DownloadMarker | undefined;
   /**
@@ -112,9 +113,9 @@ export async function* downloadThrough(
 ): AsyncGenerator<Dive, void, undefined> {
   const { signal } = options;
   signal?.throwIfAborted();
-  let marker: DownloadMarker | undefined;
+  let nextMarker: DownloadMarker | undefined;
   try {
-    marker = yield* deliverDives(bridge, choose, model, options);
+    nextMarker = yield* deliverDives(bridge, choose, model, options);
   } catch (error) {
     // After a cancel, it does not matter what else went wrong.
     signal?.throwIfAborted();
@@ -122,11 +123,11 @@ export async function* downloadThrough(
   }
   // Even if every dive arrived, a cancelled download is not a complete one.
   signal?.throwIfAborted();
-  if (marker) callApplication(() => options.onComplete?.(marker));
+  if (nextMarker) callApplication(() => options.onComplete?.(nextMarker));
 }
 
 /**
- * Returns the marker once the loop has handled every dive, but only if there were
+ * Returns the next marker once the loop has handled every dive, but only if there were
  * no older ones that the limit left out (ADR 0004).
  */
 async function* deliverDives(
@@ -177,7 +178,7 @@ async function* deliverDives(
     },
     onProgress: (fraction) =>
       callApplication(() => options.onProgress?.(fraction)),
-    onDiveComputer(details) {
+    findDiveToStopAt(details) {
       diveComputer = details;
       callApplication(() => options.onDiveComputer?.(details));
       knownDiveId = marker && findKnownDive(marker, model, details);

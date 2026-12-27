@@ -13,10 +13,11 @@ export interface DownloadImports {
   onDive(data: Pointer, size: number, id: Pointer, idSize: number): void;
   onProgress(fraction: number): void;
   /**
-   * Unsigned numbers arrive as signed ones, so 0xFFFFFFFF is -1. Writes the id of
-   * the dive to stop at, and returns its size, or 0 to download every dive.
+   * Called with what the dive computer is. Unsigned numbers arrive as signed ones,
+   * so 0xFFFFFFFF is -1. Writes the id of the dive to stop at, and returns its size,
+   * or 0 to download every dive.
    */
-  onDiveComputer(
+  findDiveToStopAt(
     model: number,
     firmware: number,
     serial: number,

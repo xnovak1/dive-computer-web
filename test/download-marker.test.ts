@@ -16,6 +16,14 @@ import {
 
 const SERIAL_NUMBER = "FA2B3C4D";
 
+/** The marker of that dive computer when SECOND was its newest dive. */
+const MARKER: DownloadMarker = {
+  vendor: "Shearwater",
+  product: "Peregrine",
+  serialNumber: 0xfa2b3c4d,
+  diveId: "69000002",
+};
+
 const NEWEST = createDive("6a000003", 300);
 const OLDEST = createDive("68000001", 300);
 const SECOND = createDive("69000002", 300);
@@ -27,22 +35,29 @@ function createPeregrine(dives: Uint8Array[]): FakePeregrine {
 }
 
 describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
+  function start(peregrine: FakePeregrine, options: LimitedDownloadOptions) {
+    peregrine.bluetooth.install();
+    return downloadThrough(
+      bridge,
+      () => chooseBluetooth(PEREGRINE),
+      PEREGRINE,
+      options,
+    );
+  }
+
   /** Runs a download to its end, whether or not it succeeds. */
   async function download(
     peregrine: FakePeregrine,
     options?: LimitedDownloadOptions,
   ) {
-    peregrine.bluetooth.install();
     const ids: string[] = [];
     const markers: DownloadMarker[] = [];
     let error: unknown;
     try {
-      for await (const dive of downloadThrough(
-        bridge,
-        () => chooseBluetooth(PEREGRINE),
-        PEREGRINE,
-        { ...options, onComplete: (marker) => markers.push(marker) },
-      )) {
+      for await (const dive of start(peregrine, {
+        ...options,
+        onComplete: (marker) => markers.push(marker),
+      })) {
         ids.push(dive.id);
       }
     } catch (reason) {
@@ -54,14 +69,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   test("a complete download yields a marker for the newest dive of the dive computer", async () => {
     const { markers } = await download(createPeregrine([SECOND, OLDEST]));
 
-    expect(markers).toStrictEqual([
-      {
-        vendor: "Shearwater",
-        product: "Peregrine",
-        serialNumber: 0xfa2b3c4d,
-        diveId: "69000002",
-      },
-    ]);
+    expect(markers).toStrictEqual([MARKER]);
   });
 
   test.each(FAILURES)(
@@ -115,16 +123,32 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     expect(markers).toEqual([]);
   });
 
-  test("a download that the application leaves early yields no marker", async () => {
-    createPeregrine([SECOND, OLDEST]).bluetooth.install();
+  test("a cancel while a slow application handles the last dives yields no marker", async () => {
+    const peregrine = createPeregrine([SECOND, OLDEST]);
+    const controller = new AbortController();
     const markers: DownloadMarker[] = [];
 
-    for await (const dive of downloadThrough(
-      bridge,
-      () => chooseBluetooth(PEREGRINE),
-      PEREGRINE,
-      { onComplete: (marker) => markers.push(marker) },
-    )) {
+    const cancelled = (async () => {
+      for await (const dive of start(peregrine, {
+        signal: controller.signal,
+        onComplete: (marker) => markers.push(marker),
+      })) {
+        await vi.waitUntil(() => !peregrine.bluetooth.connected);
+        if (dive.id === "68000001") controller.abort();
+      }
+    })();
+
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    expect(peregrine.leftBluetoothMode).toBe(true);
+    expect(markers).toEqual([]);
+  });
+
+  test("a download that the application leaves early yields no marker", async () => {
+    const markers: DownloadMarker[] = [];
+
+    for await (const dive of start(createPeregrine([SECOND, OLDEST]), {
+      onComplete: (marker) => markers.push(marker),
+    })) {
       if (dive.id === "68000001") break;
     }
 
@@ -169,20 +193,13 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   ])(
     "a marker of a dive computer with $of is ignored, even if a dive has the same id",
     async ({ other }) => {
-      const dives = [NEWEST, SECOND, OLDEST];
-      const own = {
-        vendor: "Shearwater",
-        product: "Peregrine",
-        serialNumber: 0xfa2b3c4d,
-        diveId: "69000002",
-      };
-
-      const { ids, markers } = await download(createPeregrine(dives), {
-        marker: { ...own, ...other },
-      });
+      const { ids, markers } = await download(
+        createPeregrine([NEWEST, SECOND, OLDEST]),
+        { marker: { ...MARKER, ...other } },
+      );
 
       expect(ids).toEqual(["6a000003", "69000002", "68000001"]);
-      expect(markers).toStrictEqual([{ ...own, diveId: "6a000003" }]);
+      expect(markers).toStrictEqual([{ ...MARKER, diveId: "6a000003" }]);
     },
   );
 
@@ -229,15 +246,11 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
 
   test("the marker comes after a slow application has handled the last dive", async () => {
     const peregrine = createPeregrine([SECOND, OLDEST]);
-    peregrine.bluetooth.install();
     const events: string[] = [];
 
-    for await (const dive of downloadThrough(
-      bridge,
-      () => chooseBluetooth(PEREGRINE),
-      PEREGRINE,
-      { onComplete: (marker) => events.push(`marker ${marker.diveId}`) },
-    )) {
+    for await (const dive of start(peregrine, {
+      onComplete: (marker) => events.push(`marker ${marker.diveId}`),
+    })) {
       await vi.waitUntil(() => !peregrine.bluetooth.connected);
       events.push(`stored ${dive.id}`);
     }
@@ -252,10 +265,8 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   test.each(["", "69", "nonsense", "69000002".repeat(20)])(
     "a marker with the unreadable dive id %j is ignored",
     async (diveId) => {
-      const { markers } = await download(createPeregrine([OLDEST]));
-
       const { ids, error } = await download(createPeregrine([SECOND, OLDEST]), {
-        marker: { ...markers[0]!, diveId },
+        marker: { ...MARKER, diveId },
       });
 
       expect(error).toBeUndefined();

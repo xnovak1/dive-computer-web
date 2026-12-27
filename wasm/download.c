@@ -11,8 +11,8 @@
 
 #include "revision.h"
 
-/* The longest id of a dive in libdivecomputer has 20 bytes. */
-#define MAX_ID_SIZE 64
+/* The longest id of a dive in libdivecomputer, which is FPMAXSIZE in oceanic_common.h. */
+#define MAX_ID_SIZE 512
 
 dc_status_t dcw_set_timeout (int timeout);
 dc_status_t dcw_read (void *data, size_t size, size_t *actual);
@@ -22,7 +22,7 @@ dc_status_t dcw_purge (dc_direction_t direction);
 void dcw_on_dive (const unsigned char *data, unsigned int size, const unsigned char *id, unsigned int id_size);
 void dcw_on_progress (double fraction);
 /* Writes the id of the dive to stop at, and returns its size, or 0 to download every dive. */
-unsigned int dcw_on_dive_computer (unsigned int model, unsigned int firmware, unsigned int serial, unsigned char *id, unsigned int max_size);
+unsigned int dcw_find_dive_to_stop_at (unsigned int model, unsigned int firmware, unsigned int serial, unsigned char *id, unsigned int max_size);
 int dcw_is_cancelled (void);
 
 static dc_status_t
@@ -114,7 +114,7 @@ on_event (dc_device_t *device, dc_event_type_t event, const void *data, void *us
 	} else if (event == DC_EVENT_DEVINFO) {
 		const dc_event_devinfo_t *info = data;
 		unsigned char id[MAX_ID_SIZE];
-		unsigned int size = dcw_on_dive_computer (info->model, info->firmware, info->serial, id, sizeof (id));
+		unsigned int size = dcw_find_dive_to_stop_at (info->model, info->firmware, info->serial, id, sizeof (id));
 		/* Only known now, because the id must be from the same dive computer. A
 		 * driver that refuses it, or that has already looked for it, downloads
 		 * every dive. */

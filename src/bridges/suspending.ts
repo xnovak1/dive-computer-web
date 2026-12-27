@@ -89,9 +89,9 @@ async function prepare(
         rawData: copyBytes(lib, data, size),
       }),
     onProgress: (fraction) => request.onProgress(fraction),
-    onDiveComputer(modelNumber, firmware, serialNumber, idOut, maxIdSize) {
+    findDiveToStopAt(modelNumber, firmware, serialNumber, idOut, maxIdSize) {
       const details = readDetails(modelNumber, firmware, serialNumber);
-      const id = fromHex(request.onDiveComputer(details) ?? "");
+      const id = fromHex(request.findDiveToStopAt(details) ?? "");
       if (id.length > maxIdSize) return 0;
       lib.HEAPU8.set(id, idOut);
       return id.length;

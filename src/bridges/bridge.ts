@@ -43,7 +43,7 @@ export interface DownloadRequest {
    * Called once the dive computer has told what it is. Returns the id of the dive
    * to stop at, which is not delivered, or undefined to download every dive.
    */
-  onDiveComputer(details: DiveComputerDetails): string | undefined;
+  findDiveToStopAt(details: DiveComputerDetails): string | undefined;
   /** Checked regularly. Once true, the download stops early. */
   isCancelled(): boolean;
 }

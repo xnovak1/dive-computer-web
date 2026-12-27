@@ -46,7 +46,7 @@ try {
 
 ### Downloading only new dives
 
-Store the download marker of a complete download, and pass it to the next one:
+Store the download marker of a complete download, and pass it to the next one. This example is for a diver with a single dive computer:
 
 ```ts
 const stored = localStorage.getItem("marker");
@@ -63,8 +63,9 @@ for await (const dive of downloadDives(model, {
 - **The library stores nothing itself**, neither dives nor markers. A marker can be stored as JSON, and must not be changed.
 - **Only a complete download yields a marker**, also if it found no new dives. `onComplete` is not called if the download failed or was cancelled, or if the loop was left early, because the next download would then skip older dives for good. Keep the previous marker in that case. The next download delivers some dives again, which `dive.id` can tell.
 - **The marker comes last**, when the loop has handled every dive. So store each dive inside the loop, as above.
-- **A marker belongs to one dive computer**, given by its model and serial number. With any other, it is ignored: the download fetches all dives, and yields a marker for that dive computer. So store one marker for each dive computer.
-- **All dives are also fetched** if the dive computer does not tell its serial number, or no longer has the dive that the marker stands for.
+- **A marker belongs to one dive computer**, given by its model and serial number. With any other, it is ignored: the download fetches all dives, and yields a marker for that dive computer.
+- **With several dive computers**, store one marker for each, and let the diver say which one they are about to connect. The marker has to be passed in before the serial number is known.
+- **All dives are also fetched** if the dive computer does not tell its serial number, or no longer has the dive that the marker stands for. The same can happen if the diver chose another model than last time, because some models cannot be told apart.
 
 ### Errors
 
