@@ -1,7 +1,7 @@
 import { DiveComputerError, type DiveComputerErrorCode } from "../src/index.js";
 
 /** What went wrong and what the diver can do about it. */
-const MESSAGES: Record<DiveComputerErrorCode, string> = {
+export const ERROR_MESSAGES: Record<DiveComputerErrorCode, string> = {
   unsupportedBrowser:
     "This browser cannot connect to a dive computer. Use a recent version of Chrome on a desktop computer.",
   unsupportedTransport:
@@ -25,6 +25,6 @@ const MESSAGES: Record<DiveComputerErrorCode, string> = {
 /** Explains an error to the diver. */
 export function describeError(error: unknown): string {
   return error instanceof DiveComputerError
-    ? MESSAGES[error.code]
+    ? ERROR_MESSAGES[error.code]
     : `Something unexpected went wrong: ${String(error)}`;
 }

@@ -28,6 +28,10 @@ _Avoid_: Unsupported model
 A way of exchanging bytes with a **Dive computer**: Bluetooth Low Energy, serial, USB HID or USB.
 _Avoid_: Connection, protocol, channel
 
+**Experimental transport**:
+A **Transport** that the library offers, but that has never been tested with a real **Dive computer**.
+_Avoid_: Beta transport, untested transport
+
 **Recording**:
 The complete, timed history of one real exchange over a **Transport**, including timeouts and disconnects.
 _Avoid_: Log, trace, dump, fixture

@@ -12,13 +12,27 @@ export function removeJspi(): void {
   });
 }
 
+/** The properties of `navigator` that hold the device APIs. */
+export type DeviceApi = "bluetooth" | "serial" | "hid" | "usb";
+
+/** Makes the browser look like one with only these device APIs until the test has finished. */
+export function offerDeviceApis(...offered: DeviceApi[]): void {
+  for (const api of ["bluetooth", "serial", "hid", "usb"] as const) {
+    replaceDeviceApi(
+      api,
+      offered.includes(api) ? new EventTarget() : undefined,
+    );
+  }
+}
+
 /** Makes the browser look like one without Web Bluetooth until the test has finished. */
 export function removeWebBluetooth(): void {
-  Object.defineProperty(navigator, "bluetooth", {
-    configurable: true,
-    value: undefined,
-  });
+  replaceDeviceApi("bluetooth", undefined);
+}
+
+function replaceDeviceApi(api: DeviceApi, value: EventTarget | undefined) {
+  Object.defineProperty(navigator, api, { configurable: true, value });
   onTestFinished(() => {
-    Reflect.deleteProperty(navigator, "bluetooth");
+    Reflect.deleteProperty(navigator, api);
   });
 }
