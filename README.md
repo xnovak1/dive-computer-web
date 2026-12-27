@@ -74,7 +74,7 @@ npm run build:wasm
 
 The demo page can record a download and save it as a JSON file, also when the download fails after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
 
-To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows when older dives took place, possibly including deleted ones, but not their depths or other data.
+To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
 
 In tests, a recording can stand in for the dive computer:
 
