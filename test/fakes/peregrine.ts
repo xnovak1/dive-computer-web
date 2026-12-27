@@ -1,4 +1,4 @@
-import type { Model } from "../../src/index.js";
+import type { DiveComputerErrorCode, Model } from "../../src/index.js";
 import { FakeBluetooth, fromHex, toHex } from "./bluetooth.js";
 
 export const PEREGRINE: Model = {
@@ -15,6 +15,37 @@ export const PEREGRINE_BLUETOOTH = {
   service: "fe25c237-0ece-443c-b0aa-e02033e7029d",
   characteristic: "27b7570b-359e-45a3-91bb-cf7e70049bd2",
 };
+
+/**
+ * What can go wrong after connecting to a logbook of two dives. Each also works
+ * a second time, and all but the last one happen in the middle of the second dive.
+ */
+export const FAILURES: {
+  code: DiveComputerErrorCode;
+  cause: (peregrine: FakePeregrine) => void;
+  arrivedDives: number;
+}[] = [
+  {
+    code: "connectionLost",
+    cause: (peregrine) => peregrine.disconnectInSecondDive(),
+    arrivedDives: 1,
+  },
+  {
+    code: "timeout",
+    cause: (peregrine) => peregrine.fallSilentInSecondDive(),
+    arrivedDives: 1,
+  },
+  {
+    code: "protocolError",
+    cause: (peregrine) => peregrine.sendGarbageInSecondDive(),
+    arrivedDives: 1,
+  },
+  {
+    code: "unreadableData",
+    cause: (peregrine) => (peregrine.serialNumber = "nonsense"),
+    arrivedDives: 0,
+  },
+];
 
 const END = 0xc0;
 const ESC = 0xdb;
@@ -39,7 +70,7 @@ export class FakePeregrine {
   /** How long each reply takes, in milliseconds. */
   replyDelay = 0;
 
-  /** As sent: eight hexadecimal digits. */
+  /** As sent: eight hexadecimal digits. Any others are unreadable. */
   serialNumber = "00000000";
 
   /** The number that stands for the model, which is 9 for the Peregrine. */
@@ -61,24 +92,32 @@ export class FakePeregrine {
     });
   }
 
-  /** Loses the connection when the page asks for the second dive. */
-  disconnectAtSecondDive(): void {
-    this.#beforeSecondDive(() => {
-      this.bluetooth.disconnect();
-      return true;
-    });
+  /** Loses the connection once, in the middle of the second dive. */
+  disconnectInSecondDive(): void {
+    this.#insteadOfReplyInSecondDive(() => this.bluetooth.disconnect());
   }
 
-  /** Does not answer when the page asks for the second dive. */
-  fallSilentAtSecondDive(): void {
-    this.#beforeSecondDive(() => false);
+  /** Does not answer once, in the middle of the second dive. */
+  fallSilentInSecondDive(): void {
+    this.#insteadOfReplyInSecondDive(() => {});
   }
 
-  #beforeSecondDive(beforeReply: () => boolean): void {
+  /** Sends garbage once, in the middle of the second dive. */
+  sendGarbageInSecondDive(): void {
+    this.#insteadOfReplyInSecondDive(() =>
+      this.bluetooth.notify(fromHex("0100aaaaaaaac0")),
+    );
+  }
+
+  #insteadOfReplyInSecondDive(action: () => void): void {
     let uploads = 0;
-    this.beforeReply = ([command]) =>
+    this.beforeReply = ([command, block]) => {
+      if (command === 0x35) uploads++;
       // The manifest is the first upload and the newest dive the second.
-      command === 0x35 && ++uploads === 3 ? beforeReply() : true;
+      if (uploads !== 3 || command !== 0x36 || block !== 2) return true;
+      action();
+      return false;
+    };
   }
 
   #receive(packet: Uint8Array): void {

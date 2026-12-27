@@ -12,6 +12,7 @@ import {
 import { record, type Recording } from "../src/recording.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
 import { createDiveItem } from "./dive-item.js";
+import { describeError } from "./error-message.js";
 
 const TRANSPORT_NAMES: Record<Transport, string> = {
   ble: "Bluetooth Low Energy",
@@ -51,7 +52,8 @@ try {
   rows.append(...models.map(createRow));
   status.textContent = `${models.length} models`;
 } catch (error) {
-  status.textContent = `Could not load the models: ${String(error)}`;
+  console.error(error);
+  status.textContent = `Could not load the models. ${describeError(error)}`;
 }
 
 function createRow(model: Model): HTMLTableRowElement {
@@ -120,7 +122,7 @@ async function download(model: Model): Promise<void> {
       downloadStatus.textContent = `Download cancelled after ${count} dives`;
     } else {
       console.error(error);
-      downloadStatus.textContent = `Download failed after ${count} dives: ${String(error)}`;
+      downloadStatus.textContent = `Download failed after ${count} dives. ${describeError(error)}`;
     }
   } finally {
     runningDownload.hidden = true;

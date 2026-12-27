@@ -1,5 +1,7 @@
+import { DiveComputerError } from "./errors.js";
 import {
-  checkStatus,
+  DC_STATUS,
+  describeStatus,
   findDescriptor,
   loadLibdivecomputer,
   type LoadLibdivecomputer,
@@ -175,7 +177,7 @@ const GAS_USES: readonly (GasUse | undefined)[] = [
  * Parses stored raw dive data again, without a dive computer. The model has to be
  * the one that the dive was downloaded with.
  *
- * Rejects if the raw dive data is unreadable.
+ * Rejects with a `DiveComputerError` if the raw dive data is unreadable.
  */
 export async function parseDive(
   model: Model,
@@ -247,7 +249,15 @@ export async function prepareParser(
     const data = lib._malloc(rawData.length);
     try {
       lib.HEAPU8.set(rawData, data);
-      checkStatus(lib._dcw_parse(descriptor, data, rawData.length));
+      const status = lib._dcw_parse(descriptor, data, rawData.length);
+      // Garbled data can also make a parser fail with a misleading status, such
+      // as that it is out of memory.
+      if (status !== DC_STATUS.SUCCESS) {
+        throw new DiveComputerError(
+          "unreadableData",
+          `The raw dive data is unreadable (${describeStatus(status)})`,
+        );
+      }
     } finally {
       lib._free(data);
     }

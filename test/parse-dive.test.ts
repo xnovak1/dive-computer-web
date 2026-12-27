@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { parseDive, type Model } from "../src/index.js";
-import { PEREGRINE } from "./fakes/peregrine.js";
+import { createDive, PEREGRINE } from "./fakes/peregrine.js";
 import {
   createShearwaterDive,
   PEREGRINE_DIVE,
@@ -228,12 +228,21 @@ test("leaves out the mix of a gas that was not recorded", async () => {
 test("rejects unreadable raw dive data", async () => {
   const cutShort = PEREGRINE_DIVE.slice(0, 100);
 
-  await expect(parseDive(PEREGRINE, cutShort)).rejects.toThrow(
-    "unreadable data",
-  );
-  await expect(parseDive(PEREGRINE, new Uint8Array())).rejects.toThrow(
-    "unreadable data",
-  );
+  await expect(parseDive(PEREGRINE, cutShort)).rejects.toMatchObject({
+    code: "unreadableData",
+  });
+  await expect(parseDive(PEREGRINE, new Uint8Array())).rejects.toMatchObject({
+    code: "unreadableData",
+  });
+});
+
+test("rejects raw dive data as unreadable whatever libdivecomputer calls it", async () => {
+  // libdivecomputer runs out of memory with this one.
+  const garbled = createDive("69000001", 3000);
+
+  await expect(
+    parseDive(model("Shearwater", "Predator"), garbled),
+  ).rejects.toMatchObject({ code: "unreadableData" });
 });
 
 test("rejects an unknown model", async () => {

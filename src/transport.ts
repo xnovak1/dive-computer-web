@@ -34,7 +34,10 @@ export interface ChosenDiveComputer {
   connect(): Promise<OpenTransport>;
 }
 
-/** Lets the diver choose a dive computer. */
+/**
+ * Lets the diver choose a dive computer. Rejects with a `DiveComputerError` if
+ * the browser or model does not support the transport, or if there is no choice.
+ */
 export type ChooseDiveComputer = () => Promise<ChosenDiveComputer>;
 
 const FAILURE_MESSAGES = {

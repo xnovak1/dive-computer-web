@@ -1,3 +1,4 @@
+import { DiveComputerError } from "../errors.js";
 import type { Model } from "../models.js";
 import {
   TransportError,
@@ -25,12 +26,19 @@ export async function chooseBluetooth(
 ): Promise<ChosenDiveComputer> {
   const known = findBluetoothService(model);
   if (!known) {
-    throw new Error(
+    throw new DiveComputerError(
+      "unsupportedTransport",
       `Bluetooth is not available for the ${model.vendor} ${model.product}`,
     );
   }
+  if (!navigator.bluetooth) {
+    throw new DiveComputerError(
+      "unsupportedBrowser",
+      "This browser does not support Web Bluetooth, or the page was not loaded over HTTPS",
+    );
+  }
 
-  const device = await navigator.bluetooth.requestDevice({
+  const device = await requestDevice({
     // A device matches one of these. The names are needed as well, because a
     // dive computer may not advertise its service.
     filters: [
@@ -41,6 +49,25 @@ export async function chooseBluetooth(
     optionalServices: [known.service],
   });
   return { connect: () => connect(device, known) };
+}
+
+async function requestDevice(
+  options: RequestDeviceOptions,
+): Promise<BluetoothDevice> {
+  try {
+    return await navigator.bluetooth.requestDevice(options);
+  } catch (error) {
+    // Browsers also use this name when Bluetooth is not available. The cause says
+    // which it was.
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      throw new DiveComputerError(
+        "noDiveComputerChosen",
+        "No dive computer was chosen",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 }
 
 async function connect(

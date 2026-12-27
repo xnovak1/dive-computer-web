@@ -43,9 +43,9 @@ test.each([
   async (model) => {
     const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
 
-    await expect(chooseBluetooth(model)).rejects.toThrow(
-      `Bluetooth is not available for the ${model.vendor} ${model.product}`,
-    );
+    await expect(chooseBluetooth(model)).rejects.toMatchObject({
+      code: "unsupportedTransport",
+    });
     expect(bluetooth.pickers).toEqual([]);
   },
 );

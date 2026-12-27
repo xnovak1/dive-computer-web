@@ -1,16 +1,20 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 
 import {
+  DiveComputerError,
   downloadDives,
   parseDive,
   type Dive,
   type DiveComputerDetails,
+  type DiveComputerErrorCode,
+  type Model,
 } from "../src/index.js";
 import { FakeBluetooth, fromHex } from "./fakes/bluetooth.js";
-import { removeJspi } from "./fakes/browser.js";
+import { removeJspi, removeWebBluetooth } from "./fakes/browser.js";
 import {
   CLOSING_MESSAGE,
   createDive,
+  FAILURES,
   FakePeregrine,
   PEREGRINE,
   PEREGRINE_BLUETOOTH,
@@ -74,28 +78,36 @@ test("times out when the dive computer never answers, without freezing the page"
     last = performance.now();
   }, 10);
 
-  await expect(collect(downloadDives(PEREGRINE))).rejects.toThrow("timeout");
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+    code: "timeout",
+  });
 
   clearInterval(timer);
   expect(longestPause).toBeGreaterThan(0);
   expect(longestPause).toBeLessThan(500);
 });
 
-test("delivers the dives that arrived before the connection was lost, then fails", async () => {
-  const newest = createDive("6a000002", 1000);
-  const peregrine = new FakePeregrine([newest, createDive("69000001", 300)]);
-  peregrine.disconnectAtSecondDive();
-  peregrine.bluetooth.install();
+test.each(FAILURES)(
+  "delivers the dives that arrived before a failure, then fails with $code",
+  async ({ code, cause, arrivedDives }) => {
+    const peregrine = new FakePeregrine([
+      createDive("6a000002", 1000),
+      createDive("69000001", 300),
+    ]);
+    cause(peregrine);
+    peregrine.bluetooth.install();
 
-  const dives: Dive[] = [];
-  await expect(
-    (async () => {
-      for await (const dive of downloadDives(PEREGRINE)) dives.push(dive);
-    })(),
-  ).rejects.toMatchObject({ cause: { reason: "disconnected" } });
+    const ids: string[] = [];
+    const download = (async () => {
+      for await (const dive of downloadDives(PEREGRINE)) ids.push(dive.id);
+    })();
 
-  expect(dives).toEqual([{ id: "6a000002", rawData: newest }]);
-});
+    await expect(download).rejects.toBeInstanceOf(DiveComputerError);
+    await expect(download).rejects.toMatchObject({ code });
+    expect(ids).toEqual(["6a000002"].slice(0, arrivedDives));
+    expect(peregrine.bluetooth.connected).toBe(false);
+  },
+);
 
 test("ends the session before disconnecting after the last dive", async () => {
   const peregrine = new FakePeregrine([createDive("6a000002", 300)]);
@@ -283,10 +295,58 @@ test("fails clearly in a browser without JSPI, before opening the device picker"
   bluetooth.install();
   removeJspi();
 
-  await expect(collect(downloadDives(PEREGRINE))).rejects.toThrow(
-    "This browser does not support",
-  );
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+    code: "unsupportedBrowser",
+    message: expect.stringContaining("JSPI") as string,
+  });
   expect(bluetooth.pickers).toEqual([]);
+});
+
+test("fails clearly in a browser without Web Bluetooth", async () => {
+  removeWebBluetooth();
+
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+    code: "unsupportedBrowser",
+    message: expect.stringContaining("Web Bluetooth") as string,
+  });
+});
+
+test("fails clearly for a model that cannot be reached over Bluetooth", async () => {
+  const { bluetooth } = new FakePeregrine([]);
+  bluetooth.install();
+
+  await expect(
+    collect(
+      downloadDives({
+        vendor: "Suunto",
+        product: "Vyper",
+        transports: ["serial"],
+      }),
+    ),
+  ).rejects.toMatchObject({ code: "unsupportedTransport" });
+  expect(bluetooth.pickers).toEqual([]);
+});
+
+test("fails clearly when the diver chooses no dive computer", async () => {
+  const { bluetooth } = new FakePeregrine([]);
+  bluetooth.closeNextPicker();
+  bluetooth.install();
+
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+    code: "noDiveComputerChosen",
+  });
+  expect(bluetooth.history).toEqual([]);
+});
+
+test("fails clearly when connecting fails", async () => {
+  const { bluetooth } = new FakePeregrine([]);
+  bluetooth.failNextConnection();
+  bluetooth.install();
+
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+    code: "connectionFailed",
+    cause: { name: "NetworkError" },
+  });
 });
 
 test("ends the session after a timeout", async () => {
@@ -322,7 +382,96 @@ test("does not blame a lost connection for an earlier protocol error", async () 
   peregrine.bluetooth.install();
 
   await expect(collect(downloadDives(PEREGRINE))).rejects.toSatisfy(
-    (error: Error) =>
-      error.message.includes("protocol error") && error.cause === undefined,
+    (error: DiveComputerError) =>
+      error.code === "protocolError" && error.cause === undefined,
   );
 });
+
+test("refuses a second download while one is running, which goes on", async () => {
+  const peregrine = new FakePeregrine([
+    createDive("6a000002", 1000),
+    createDive("69000001", 300),
+  ]);
+  peregrine.bluetooth.install();
+
+  const ids: string[] = [];
+  for await (const dive of downloadDives(PEREGRINE)) {
+    ids.push(dive.id);
+    if (ids.length > 1) continue;
+    await expect(collect(downloadDives(PEREGRINE))).rejects.toMatchObject({
+      code: "downloadRunning",
+    });
+  }
+
+  expect(ids).toEqual(["6a000002", "69000001"]);
+  expect(peregrine.bluetooth.pickers).toHaveLength(1);
+});
+
+test("refuses a second download while the device picker is open", async () => {
+  const { bluetooth } = new FakePeregrine([]);
+  bluetooth.install();
+
+  const first = collect(downloadDives(PEREGRINE));
+  const second = collect(downloadDives(PEREGRINE));
+
+  await expect(second).rejects.toMatchObject({ code: "downloadRunning" });
+  expect(await first).toEqual([]);
+  expect(bluetooth.pickers).toHaveLength(1);
+});
+
+test("a new download works after the application has abandoned one", async () => {
+  const peregrine = new FakePeregrine([
+    createDive("6a000002", 300),
+    createDive("69000001", 300),
+  ]);
+  peregrine.bluetooth.install();
+  await downloadDives(PEREGRINE).next();
+  await vi.waitUntil(() => !peregrine.bluetooth.connected);
+
+  expect(await collect(downloadDives(PEREGRINE))).toHaveLength(2);
+});
+
+const ALL_FAILURES: {
+  code: DiveComputerErrorCode;
+  cause: (peregrine: FakePeregrine) => void;
+  model?: Model;
+}[] = [
+  {
+    code: "unsupportedTransport",
+    cause: () => {},
+    model: { vendor: "Suunto", product: "Vyper", transports: ["serial"] },
+  },
+  {
+    code: "noDiveComputerChosen",
+    cause: ({ bluetooth }) => bluetooth.closeNextPicker(),
+  },
+  {
+    code: "connectionFailed",
+    cause: ({ bluetooth }) => bluetooth.failNextConnection(),
+  },
+  ...FAILURES,
+];
+
+test.each(ALL_FAILURES)(
+  "a new download works right after $code",
+  async ({ code, cause, model = PEREGRINE }) => {
+    const peregrine = new FakePeregrine([
+      createDive("6a000002", 1000),
+      createDive("69000001", 300),
+    ]);
+    peregrine.bluetooth.install();
+    cause(peregrine);
+    let dives: Dive[] = [];
+
+    try {
+      await collect(downloadDives(model));
+    } catch (error) {
+      expect(error).toMatchObject({ code });
+      peregrine.serialNumber = "00000000";
+      dives = await collect(downloadDives(PEREGRINE));
+    }
+
+    expect(dives.map(({ id }) => id)).toEqual(["6a000002", "69000001"]);
+    expect(endOfSession(peregrine)).toEqual(ENDED);
+  },
+);

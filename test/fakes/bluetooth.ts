@@ -20,8 +20,12 @@ export class FakeBluetooth {
   /** Everything that happened on the radio, in order. */
   readonly history: string[] = [];
   connected = false;
+  /** Called when the diver chooses. Throws if there is no choice. */
+  onChoose = () => {};
   /** Called when the page has connected, before it knows. */
   onConnect = () => {};
+  /** Called when the page tries to connect. Throws if that fails. */
+  beforeConnect = () => {};
 
   readonly #device = new EventTarget();
   readonly #characteristic = new EventTarget();
@@ -32,6 +36,7 @@ export class FakeBluetooth {
     const gatt = {
       connect: () =>
         this.#operation(() => {
+          this.beforeConnect();
           this.connected = true;
           this.history.push("connect");
           this.onConnect();
@@ -43,7 +48,8 @@ export class FakeBluetooth {
     const server = Object.assign(gatt, {
       getPrimaryService: (uuid: string) =>
         this.#connectedOperation(() => {
-          if (uuid !== peripheral.service) throw notFound("service");
+          if (uuid !== peripheral.service)
+            throw notFoundError("No such service.");
           return service;
         }),
     });
@@ -51,7 +57,7 @@ export class FakeBluetooth {
       getCharacteristic: (uuid: string) =>
         this.#connectedOperation(() => {
           if (uuid !== peripheral.characteristic) {
-            throw notFound("characteristic");
+            throw notFoundError("No such characteristic.");
           }
           return this.#characteristic;
         }),
@@ -77,9 +83,12 @@ export class FakeBluetooth {
   /** Replaces the browser's Bluetooth object until the test ends. */
   install(): this {
     const bluetooth = {
-      requestDevice: (options: RequestDeviceOptions) => {
+      requestDevice: async (options: RequestDeviceOptions) => {
         this.pickers.push(options);
-        return Promise.resolve(this.#device);
+        // The diver takes a moment, even in a test.
+        await Promise.resolve();
+        this.onChoose();
+        return this.#device;
       },
     };
     Object.defineProperty(navigator, "bluetooth", {
@@ -90,6 +99,22 @@ export class FakeBluetooth {
       Reflect.deleteProperty(navigator, "bluetooth");
     });
     return this;
+  }
+
+  /** Makes the diver close the next device picker without choosing. */
+  closeNextPicker(): void {
+    this.onChoose = () => {
+      this.onChoose = () => {};
+      throw notFoundError("User cancelled the requestDevice() chooser.");
+    };
+  }
+
+  /** Makes the next attempt to connect fail like the one in issue #7. */
+  failNextConnection(): void {
+    this.beforeConnect = () => {
+      this.beforeConnect = () => {};
+      throw networkError("Connection attempt failed.");
+    };
   }
 
   /** Delivers one packet to the page. */
@@ -133,8 +158,8 @@ function networkError(message: string): DOMException {
   return new DOMException(message, "NetworkError");
 }
 
-function notFound(what: string): DOMException {
-  return new DOMException(`No such ${what}.`, "NotFoundError");
+function notFoundError(message: string): DOMException {
+  return new DOMException(message, "NotFoundError");
 }
 
 export function toHex(bytes: Iterable<number>): string {

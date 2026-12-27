@@ -44,6 +44,38 @@ try {
 - **The dive computer** tells its serial number, firmware and model before the first dive. The model can differ from the one that was chosen. A value that is not known is absent.
 - **Cancelling** also interrupts waiting for the dive computer. The loop still gets the dives that have arrived by then, and rejects with the reason of the signal. While the dive computer is connecting, a cancel only takes effect once that has ended.
 
+### Errors
+
+An expected failure is a `DiveComputerError`, whose `code` says what to tell the diver:
+
+```ts
+import { DiveComputerError } from "dive-computer-web";
+
+try {
+  // The loop from above.
+} catch (error) {
+  if (error instanceof DiveComputerError && error.code === "connectionLost") {
+    // …
+  }
+}
+```
+
+| Code                   | What went wrong                                                                                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unsupportedBrowser`   | The browser lacks Web Bluetooth or JSPI. Web Bluetooth is also missing when the page was not loaded over HTTPS.                               |
+| `unsupportedTransport` | This library cannot connect to the model yet, in any browser.                                                                                 |
+| `noDiveComputerChosen` | The diver closed the device picker, or the browser could not look for dive computers. The `cause` says which.                                 |
+| `connectionFailed`     | The connection could not be opened.                                                                                                           |
+| `connectionLost`       | The connection broke during the download.                                                                                                     |
+| `timeout`              | The dive computer stopped answering.                                                                                                          |
+| `protocolError`        | The dive computer answered in an unexpected way, for example because it is another model.                                                     |
+| `unreadableData`       | The dive computer sent unreadable data, or `parseDive` got unreadable raw dive data. One unreadable dive does not make a whole download fail. |
+| `downloadRunning`      | Another download is still running, which goes on. Only one can run at a time.                                                                 |
+
+- **Cancelling** is not in the list, because it rejects with the reason of the signal, which is an `AbortError` by default.
+- **Any other error** is unexpected, for example when the `.wasm` file could not be loaded.
+- **Trying again** needs no page reload: call `downloadDives` again in a click handler. After `connectionLost` and `connectionFailed`, tell the diver to turn Bluetooth on the dive computer off and on again if it cannot be reached. When the connection breaks, the Peregrine does not notice that the download has ended, and it has refused a new connection after that.
+
 ### Parsed dives
 
 `dive.parsed` holds the start time, duration, depths, temperatures, dive mode, gases, tanks and samples of a dive.
