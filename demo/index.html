@@ -28,7 +28,14 @@
     </style>
   </head>
   <body>
-    <h1>Dive computer models</h1>
+    <h1>Dive Computer Web demo</h1>
+    <h2>Dives</h2>
+    <p id="download-status" role="status">
+      Turn on Bluetooth on your dive computer, then press Download next to its
+      model.
+    </p>
+    <ol id="dives"></ol>
+    <h2>Models</h2>
     <p id="status" role="status">Loading models…</p>
     <table>
       <thead>
@@ -36,6 +43,7 @@
           <th scope="col">Vendor</th>
           <th scope="col">Product</th>
           <th scope="col">Transports</th>
+          <th scope="col">Download</th>
         </tr>
       </thead>
       <tbody id="models"></tbody>
