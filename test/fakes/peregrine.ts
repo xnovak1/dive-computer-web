@@ -55,6 +55,16 @@ export class FakePeregrine {
     });
   }
 
+  /** Loses the connection when the page asks for the second dive. */
+  disconnectAtSecondDive(): void {
+    let uploads = 0;
+    this.beforeReply = ([command]) => {
+      // The manifest is the first upload and the newest dive the second.
+      if (command === 0x35 && ++uploads === 3) this.bluetooth.disconnect();
+      return true;
+    };
+  }
+
   #receive(packet: Uint8Array): void {
     this.#message.push(...packet.subarray(PACKET_HEADER));
     if (this.#message.at(-1) !== END) return;

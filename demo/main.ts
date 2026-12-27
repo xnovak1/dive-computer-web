@@ -56,7 +56,7 @@ function createRow(model: Model): HTMLTableRowElement {
 }
 
 async function download(model: Model): Promise<void> {
-  setButtonsDisabled(true);
+  setControlsDisabled(true);
   diveList.replaceChildren();
   recordingSection.hidden = true;
   downloadStatus.textContent = `Connecting to the ${model.product}…`;
@@ -75,7 +75,7 @@ async function download(model: Model): Promise<void> {
     console.error(error);
     downloadStatus.textContent = `Download failed after ${count} dives: ${String(error)}`;
   } finally {
-    setButtonsDisabled(false);
+    setControlsDisabled(false);
   }
 }
 
@@ -101,7 +101,7 @@ function offerRecording(recording: Recording): void {
   recordingSection.hidden = false;
 }
 
-function setButtonsDisabled(disabled: boolean): void {
+function setControlsDisabled(disabled: boolean): void {
   recordOption.disabled = disabled;
   for (const button of rows.querySelectorAll("button")) {
     button.disabled = disabled;

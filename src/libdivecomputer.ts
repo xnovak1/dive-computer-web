@@ -58,7 +58,7 @@ export async function loadLibdivecomputer(
 /** Returns the libdivecomputer commit that the WebAssembly file was built from. */
 export async function readLibdivecomputerCommit(): Promise<string> {
   const lib = await loadLibdivecomputer();
-  return lib.UTF8ToString(lib._dcw_revision());
+  return lib.UTF8ToString(lib._dcw_libdivecomputer_commit());
 }
 
 /** Lists the dc_descriptor_t of every model. They are never freed. */

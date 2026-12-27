@@ -28,7 +28,10 @@ export interface Recording {
   operations: RecordedOperation[];
 }
 
-/** One call to the transport and how it ended. */
+/**
+ * One call to the transport and how it ended. A lost connection shows up as the
+ * failure of the next read or write, because the transport reports it there.
+ */
 export interface RecordedOperation {
   type: "read" | "write" | "close";
   /** When the call was made, in milliseconds since the connection was opened. */

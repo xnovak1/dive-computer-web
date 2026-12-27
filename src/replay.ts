@@ -21,7 +21,8 @@ export class ReplayMismatchError extends Error {
 
 /**
  * Lets a recording stand in for the dive computer. The download fails with a
- * `ReplayMismatchError` as soon as it differs from the recording.
+ * `ReplayMismatchError` as soon as it differs from the recording. As with every
+ * failure, an application that leaves the loop early does not see it.
  */
 export function replay(
   recording: Recording,
@@ -66,7 +67,8 @@ class ReplayTransport implements OpenTransport {
   }
 
   async sleep(milliseconds: number): Promise<void> {
-    if (this.#speed === "full" || milliseconds <= 0) return;
+    // Browsers can stretch even the shortest timer to 4 ms, which would add up.
+    if (this.#speed === "full" || milliseconds < 1) return;
     await new Promise((resolve) => setTimeout(resolve, milliseconds));
   }
 
@@ -116,14 +118,10 @@ class ReplayTransport implements OpenTransport {
   }
 
   async #waitForEnd({ type, start, end }: RecordedOperation): Promise<void> {
-    if (type === "read") {
-      // A reply arrives some time after the last write, no matter when the
-      // library starts to read. So a slow bridge does not slow down the replay.
-      await this.sleep(this.#offset + end - performance.now());
-    } else {
-      await this.sleep(end - start);
-      this.#offset = performance.now() - end;
-    }
+    // A reply arrives some time after the last write, no matter when the library
+    // starts to read. So a slow bridge does not slow down the dive computer.
+    if (type !== "read") this.#offset = performance.now() - start;
+    await this.sleep(this.#offset + end - performance.now());
   }
 }
 

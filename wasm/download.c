@@ -100,7 +100,7 @@ is_cancelled (void *userdata)
 
 /* The commit libdivecomputer was built from. dc_version leaves it out for releases. */
 EMSCRIPTEN_KEEPALIVE const char *
-dcw_revision (void)
+dcw_libdivecomputer_commit (void)
 {
 	return DC_VERSION_REVISION;
 }

@@ -53,12 +53,7 @@ test("times out when the dive computer never answers, without freezing the page"
 test("delivers the dives that arrived before the connection was lost, then fails", async () => {
   const newest = createDive("6a000002", 1000);
   const peregrine = new FakePeregrine([newest, createDive("69000001", 300)]);
-  let uploads = 0;
-  peregrine.beforeReply = ([command]) => {
-    // The manifest is the first upload and the newest dive the second.
-    if (command === 0x35 && ++uploads === 3) peregrine.bluetooth.disconnect();
-    return true;
-  };
+  peregrine.disconnectAtSecondDive();
   peregrine.bluetooth.install();
 
   const dives: Dive[] = [];

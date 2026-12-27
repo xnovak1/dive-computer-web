@@ -108,8 +108,9 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   });
 
   test("a replay runs at the original timing or at full speed", async () => {
-    const peregrine = new FakePeregrine([]);
-    peregrine.replyDelay = 50;
+    // Many replies of several packets, so that small delays would add up.
+    const peregrine = new FakePeregrine([createDive("6a000002", 10_000)]);
+    peregrine.replyDelay = 5;
     const { recording } = await recordDownload(peregrine);
     const duration = durationOf(recording);
 
@@ -118,20 +119,15 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
 
     expect(original.error).toBeUndefined();
     expect(durationOf(original.recording)).toBeGreaterThan(0.95 * duration);
-    expect(durationOf(original.recording)).toBeLessThan(1.5 * duration);
+    expect(durationOf(original.recording)).toBeLessThan(1.1 * duration);
     expect(full.error).toBeUndefined();
-    expect(durationOf(full.recording)).toBeLessThan(0.25 * duration);
+    expect(durationOf(full.recording)).toBeLessThan(0.5 * duration);
   });
 
   test("a disconnect in the middle of a dive is recorded and replayed", async () => {
     const newest = createDive("6a000002", 1000);
     const peregrine = new FakePeregrine([newest, createDive("69000001", 300)]);
-    let uploads = 0;
-    peregrine.beforeReply = ([command]) => {
-      // The manifest is the first upload and the newest dive the second.
-      if (command === 0x35 && ++uploads === 3) peregrine.bluetooth.disconnect();
-      return true;
-    };
+    peregrine.disconnectAtSecondDive();
     const { recording } = await recordDownload(peregrine);
 
     // libdivecomputer still tries to send its closing message.

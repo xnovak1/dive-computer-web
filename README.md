@@ -52,7 +52,7 @@ npm run build:wasm
 
 ### Recordings
 
-The demo page can record a download and save it as a JSON file, also when the download fails. The recording contains the serial number of the dive computer and real dives, so think before you share one.
+The demo page can record a download and save it as a JSON file, also when the download fails after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
 
 In tests, a recording can stand in for the dive computer:
 
@@ -69,4 +69,4 @@ for await (const dive of downloadThrough(
 }
 ```
 
-`downloadThrough` is what `downloadDives` runs internally, with the bridge and the dive computer left open. The replay fails as soon as the library does something that is not in the recording, such as sending different bytes. Replay tests run with every bridge in `test/bridges.ts`.
+`downloadThrough` is what `downloadDives` runs internally, with the bridge and the dive computer left open. The replay fails as soon as the library does something that is not in the recording, such as sending different bytes. That error only reaches a loop that runs to the end, not one that is left early. Replay tests run with every bridge in `test/bridges.ts`.
