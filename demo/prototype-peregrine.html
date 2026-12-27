@@ -107,7 +107,8 @@
       <p>
         Chrome only shows a page the services it asked for. Open
         <code>chrome://bluetooth-internals/#devices</code>, inspect the
-        Peregrine, copy its service UUID here and choose the device again.
+        Peregrine, copy its service UUID here, press Disconnect and choose the
+        Peregrine again.
       </p>
       <label>
         Extra service UUID
@@ -123,6 +124,8 @@
       const SHEARWATER_SERVICE = "fe25c237-0ece-443c-b0aa-e02033e7029d";
 
       const SERIAL_REQUEST = fromHex("0100ff010400228010c0");
+      // libdivecomputer sends this when it closes the device. It is a write
+      // command, but ends the session rather than changing a setting (ADR 0005).
       const CLOSE_REQUEST = fromHex("0100ff0105002e902000c0");
 
       const PACKET_HEADER_SIZE = 2;
@@ -143,37 +146,34 @@
         ).join("");
       }
 
-      // Replaces the serial with ASCII zeros, so the reply stays valid test
-      // data. The serial may be split over packets, so look at all of them.
-      function redactSerial(packets) {
+      // Replaces every serial with ASCII zeros, so the replies stay valid test
+      // data. Takes all packets of one connection, because a serial may be
+      // split over packets and a late reply may arrive after a second request.
+      function redactSerials(packets) {
         const copies = packets.map((packet) => packet.slice());
-        const payload = copies.flatMap((packet) =>
-          Array.from(packet.keys())
-            .slice(PACKET_HEADER_SIZE)
-            .map((index) => ({ packet, index })),
+        const payload = packets.flatMap((packet, p) =>
+          Array.from(packet)
+            .map((byte, index) => ({ byte, copy: copies[p], index }))
+            .slice(PACKET_HEADER_SIZE),
         );
-        const start = payload.findIndex((_, i) =>
-          SERIAL_REPLY.every((byte, j) => {
-            const at = payload[i + j];
-            return at !== undefined && at.packet[at.index] === byte;
-          }),
-        );
-        if (start >= 0) {
+        let serials = 0;
+        payload.forEach((_, start) => {
+          if (SERIAL_REPLY.some((byte, i) => payload[start + i]?.byte !== byte))
+            return;
+          serials++;
           const from = start + SERIAL_REPLY.length;
-          for (const { packet, index } of payload.slice(
-            from,
-            from + SERIAL_SIZE,
-          )) {
-            packet[index] = 0x30;
-          }
-        }
-        return { packets: copies, found: start >= 0 };
+          for (const { copy, index } of payload.slice(from, from + SERIAL_SIZE))
+            copy[index] = 0x30;
+        });
+        const frames = payload.filter(({ byte }) => byte === FRAME_END).length;
+        return { packets: copies, allRecognised: serials === frames };
       }
 
       // --- Page ---
 
       const $ = (id) => document.getElementById(id);
       const startedAt = performance.now();
+      const CONNECTED = "Connected";
       const log = [];
       let device;
       let writer;
@@ -191,19 +191,17 @@
       }
 
       function formatLog() {
-        // Group the packets received between two writes, so that notes in
-        // between can't hide a split serial.
-        const groups = [[]];
+        const connections = [[]];
         for (const entry of log) {
-          if (entry.direction === "sent") groups.push([]);
-          if (entry.direction === "received") groups.at(-1).push(entry);
+          if (entry.text === CONNECTED) connections.push([]);
+          if (entry.direction === "received") connections.at(-1).push(entry);
         }
         const redacted = new Map();
         let unrecognised = false;
-        for (const group of groups.filter(({ length }) => length > 0)) {
-          const result = redactSerial(group.map(({ bytes }) => bytes));
-          unrecognised ||= !result.found;
-          group.forEach((entry, i) => redacted.set(entry, result.packets[i]));
+        for (const entries of connections) {
+          const result = redactSerials(entries.map(({ bytes }) => bytes));
+          unrecognised ||= !result.allRecognised;
+          entries.forEach((entry, i) => redacted.set(entry, result.packets[i]));
         }
         const text = log
           .map((entry) => {
@@ -243,7 +241,7 @@
           "- The serial number is replaced with ASCII zeros (`30`) in the replies.",
           ...(unrecognised
             ? [
-                "- **WARNING: some received packets had no recognisable serial number, so nothing was removed from them. Check them before posting.**",
+                "- **WARNING: some replies were incomplete or not in the expected form, so a serial number may remain. Check the received packets before posting.**",
               ]
             : []),
           "",
@@ -294,7 +292,7 @@
       async function connect() {
         writer = undefined;
         const server = await device.gatt.connect();
-        note("Connected");
+        note(CONNECTED);
 
         const services = await server.getPrimaryServices();
         const candidates = [];
@@ -330,7 +328,9 @@
         };
         await chosen.notify.startNotifications();
         writer = chosen.write;
-        note(`Notifications on, using service ${chosen.service.uuid}`);
+        note(`Using service ${chosen.service.uuid}`);
+        note(`  Writing to ${chosen.write.uuid}`);
+        note(`  Notifications on from ${chosen.notify.uuid}`);
       }
 
       function describe({ properties }) {
@@ -351,22 +351,23 @@
       }
 
       async function sendAndWait(message) {
-        let timer;
         const reply = new Promise((resolve) => {
-          timer = setTimeout(() => resolve(false), REPLY_TIMEOUT_MS);
           onPacket = (bytes) => {
             if (bytes.at(-1) === FRAME_END) resolve(true);
           };
         });
         try {
           await send(message);
+          // Only wait from here: a pairing prompt can hold up the write.
+          const timeout = new Promise((resolve) =>
+            setTimeout(() => resolve(false), REPLY_TIMEOUT_MS),
+          );
           note(
-            (await reply)
+            (await Promise.race([reply, timeout]))
               ? "Reply complete"
               : `No complete reply within ${REPLY_TIMEOUT_MS} ms`,
           );
         } finally {
-          clearTimeout(timer);
           onPacket = () => {};
         }
       }
