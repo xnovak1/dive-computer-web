@@ -39,8 +39,9 @@ export interface ParsedDive {
 }
 
 /**
- * A date and time as shown on the clock of the dive computer. This is not a
- * `Date`, because most dive computers do not record their time zone (ADR 0006).
+ * The local date and time of the dive, or the time in UTC for the few models that
+ * only record that. This is not a `Date`, because most dive computers do not
+ * record their time zone (ADR 0006).
  */
 export interface DiveTime {
   year: number;
@@ -52,7 +53,7 @@ export interface DiveTime {
   second: number;
   /**
    * The time zone, in seconds east of UTC. Absent if the dive computer did not
-   * record it. It is 0 for dive computers that only record the time in UTC.
+   * record it. It is 0 for models that only record the time in UTC.
    */
   utcOffset?: number;
 }
@@ -122,18 +123,25 @@ export type ParseRawData = (rawData: Uint8Array) => ParsedDive;
 /** The value of dc_datetime_t.timezone if there is none. */
 const DC_TIMEZONE_NONE = -(2 ** 31);
 
-/** The value of dc_tank_t.gasmix if it is not known, as a signed number. */
-const DC_GASMIX_UNKNOWN = -1;
+/** The values of dc_field_type_t that wasm/parse.c passes to onValue. */
+const DC_FIELD = {
+  DIVETIME: 0,
+  MAXDEPTH: 1,
+  AVGDEPTH: 2,
+  TEMPERATURE_SURFACE: 7,
+  TEMPERATURE_MINIMUM: 8,
+  TEMPERATURE_MAXIMUM: 9,
+  DIVEMODE: 12,
+} as const;
 
-/** The values of dc_field_type_t for the fields that are a single number. */
-const DC_FIELD_DIVEMODE = 12;
+/** Where the fields that are a single number go. */
 const NUMBER_FIELDS = {
-  0: "duration",
-  1: "maxDepth",
-  2: "averageDepth",
-  7: "surfaceTemperature",
-  8: "minTemperature",
-  9: "maxTemperature",
+  [DC_FIELD.DIVETIME]: "duration",
+  [DC_FIELD.MAXDEPTH]: "maxDepth",
+  [DC_FIELD.AVGDEPTH]: "averageDepth",
+  [DC_FIELD.TEMPERATURE_SURFACE]: "surfaceTemperature",
+  [DC_FIELD.TEMPERATURE_MINIMUM]: "minTemperature",
+  [DC_FIELD.TEMPERATURE_MAXIMUM]: "maxTemperature",
 } as const;
 
 /** The values of dc_sample_type_t that this library uses. */
@@ -187,7 +195,7 @@ export async function prepareParser(model: Model): Promise<ParseRawData> {
       if (timezone !== DC_TIMEZONE_NONE) dive.startTime.utcOffset = timezone;
     },
     onValue(type, value) {
-      if (type === DC_FIELD_DIVEMODE) dive.diveMode = DIVE_MODES[value]!;
+      if (type === DC_FIELD.DIVEMODE) dive.diveMode = DIVE_MODES[value]!;
       else dive[NUMBER_FIELDS[type as keyof typeof NUMBER_FIELDS]] = value;
     },
     // libdivecomputer sets the parts of a gas or tank that the dive computer did
@@ -198,9 +206,10 @@ export async function prepareParser(model: Model): Promise<ParseRawData> {
       if (use) gas.use = use;
       dive.gases.push(gas);
     },
-    onTank(gasmix, volume, workingPressure, startPressure, endPressure, usage) {
+    onTank(gas, volume, workingPressure, startPressure, endPressure, usage) {
       const tank: Tank = {};
-      if (gasmix !== DC_GASMIX_UNKNOWN) tank.gas = gasmix;
+      // Can also be DC_GASMIX_UNKNOWN, or a gas that was not recorded.
+      if (gas in dive.gases) tank.gas = gas;
       if (volume > 0) tank.volume = volume;
       if (workingPressure > 0) tank.workingPressure = workingPressure;
       if (startPressure > 0) tank.startPressure = startPressure;
@@ -219,7 +228,10 @@ export async function prepareParser(model: Model): Promise<ParseRawData> {
       if (type === DC_SAMPLE.DEPTH) sample.depth = value;
       if (type === DC_SAMPLE.TEMPERATURE) sample.temperature = value;
       if (type === DC_SAMPLE.GASMIX) sample.gasSwitch = value;
-      if (type === DC_SAMPLE.PRESSURE) {
+      // As in a tank, zero means that the pressure was not recorded.
+      if (type === DC_SAMPLE.PRESSURE && value > 0 && tank >= 0) {
+        // Some parsers only know the tanks from the pressures during the dive.
+        while (dive.tanks.length <= tank) dive.tanks.push({});
         (sample.pressures ??= []).push({ tank, pressure: value });
       }
     },

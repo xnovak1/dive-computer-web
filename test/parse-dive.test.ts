@@ -8,6 +8,14 @@ import {
 } from "./fakes/shearwater-dive.js";
 
 const START_TIME = Date.UTC(2026, 7, 26, 10, 15, 30) / 1000;
+const START_TIME_FIELDS = {
+  year: 2026,
+  month: 8,
+  day: 26,
+  hour: 10,
+  minute: 15,
+  second: 30,
+};
 /** Shearwater's numbers for models and dive modes. */
 const PERDIX_AI = 6;
 const TECHNICAL = 1;
@@ -20,14 +28,7 @@ function model(vendor: string, product: string): Model {
 test("parses stored raw dive data without a dive computer", async () => {
   // Strict, so that values the Peregrine does not record have to be absent.
   expect(await parseDive(PEREGRINE, PEREGRINE_DIVE)).toStrictEqual({
-    startTime: {
-      year: 2026,
-      month: 8,
-      day: 26,
-      hour: 10,
-      minute: 15,
-      second: 30,
-    },
+    startTime: START_TIME_FIELDS,
     duration: 40,
     maxDepth: 18.3,
     diveMode: "openCircuit",
@@ -165,6 +166,57 @@ test("leaves out the parts of a tank that were not recorded", async () => {
   ]);
 });
 
+test("leaves out the gas in a tank if no gases were recorded", async () => {
+  const rawData = new Uint8Array(60);
+  rawData[0x0c] = 1; // Gauge mode
+  rawData[0x18] = 200; // Pressure at the start in bar
+
+  const dive = await parseDive(model("Mares", "Darwin Air"), rawData);
+
+  expect(dive.gases).toStrictEqual([]);
+  expect(dive.tanks).toStrictEqual([{ startPressure: 200 }]);
+});
+
+test("lists a tank of which only the pressure during the dive was recorded", async () => {
+  const rawData = new Uint8Array(0x4b);
+  rawData[0x18] = 10; // Seconds between samples
+  // Two values per sample, depth and pressure, both in hundredths.
+  rawData.set([2, 0, 0x64, 1, 0x18, 0x68, 1, 0x18], 0x3a);
+  rawData.set([0xff, 0xff], 0x45); // No events
+  const sample = new DataView(rawData.buffer, 0x47);
+  sample.setUint16(0, 1250, true);
+  sample.setUint16(2, 20_000, true);
+
+  const dive = await parseDive(model("Suunto", "D9"), rawData);
+
+  expect(dive.samples).toStrictEqual([
+    {
+      time: 0,
+      depth: 12.5,
+      pressures: [{ tank: 0, pressure: 200 }],
+      gasSwitch: 0,
+    },
+  ]);
+  expect(dive.tanks).toStrictEqual([{}]);
+});
+
+test("leaves out a tank pressure of zero in a sample", async () => {
+  const rawData = new Uint8Array(262);
+  rawData[0x1a] = 10; // Seconds between samples
+  rawData[0x2a] = 1; // Number of gases and tanks
+  rawData[0x50] = 1; // Number of samples
+  rawData[228 + 2] = 3; // The volume is in tenths of a litre
+  rawData[228 + 4] = 21; // Percentage of oxygen
+  rawData[228 + 8] = 120; // Volume
+  rawData[228 + 12] = 1; // The main tank
+
+  const dive = await parseDive(model("Atomic Aquatics", "Cobalt"), rawData);
+
+  expect(dive.tanks).toStrictEqual([{ gas: 0, volume: 12 }]);
+  expect(dive.samples).toHaveLength(1);
+  expect(dive.samples[0]).not.toHaveProperty("pressures");
+});
+
 test("leaves out the mix of a gas that was not recorded", async () => {
   const rawData = new Uint8Array(82);
 
@@ -204,12 +256,7 @@ test("parses the time zone if the dive computer recorded it", async () => {
   const { startTime } = await parseDive(model("Shearwater", "Teric"), rawData);
 
   expect(startTime).toStrictEqual({
-    year: 2026,
-    month: 8,
-    day: 26,
-    hour: 10,
-    minute: 15,
-    second: 30,
+    ...START_TIME_FIELDS,
     utcOffset: -2.5 * 60 * 60,
   });
 });
@@ -224,12 +271,7 @@ test("gives the time in UTC, not in the browser's time zone, if only that was re
   const { startTime } = await parseDive(model("Uwatec", "Smart Pro"), rawData);
 
   expect(startTime).toStrictEqual({
-    year: 2026,
-    month: 8,
-    day: 26,
-    hour: 10,
-    minute: 15,
-    second: 30,
+    ...START_TIME_FIELDS,
     utcOffset: 0,
   });
 });

@@ -22,8 +22,22 @@ addToLibrary({
   dcw_on_value: (type, value) => Module["imports"].onValue(type, value),
   dcw_on_gas: (oxygen, helium, usage) =>
     Module["imports"].onGas(oxygen, helium, usage),
-  dcw_on_tank: (gasmix, volume, workPressure, begin, end, usage) =>
-    Module["imports"].onTank(gasmix, volume, workPressure, begin, end, usage),
+  dcw_on_tank: (
+    gas,
+    volume,
+    workingPressure,
+    startPressure,
+    endPressure,
+    usage,
+  ) =>
+    Module["imports"].onTank(
+      gas,
+      volume,
+      workingPressure,
+      startPressure,
+      endPressure,
+      usage,
+    ),
   dcw_on_sample: (type, value, tank) =>
     Module["imports"].onSample(type, value, tank),
 });

@@ -1,3 +1,5 @@
+import type { DiveTime } from "../parse.js";
+
 /** Address in the WebAssembly memory. Zero is the null pointer. */
 export type Pointer = number;
 
@@ -18,26 +20,16 @@ export interface DownloadImports {
  */
 export interface ParserImports {
   /** The time zone is in seconds east of UTC, or DC_TIMEZONE_NONE. */
-  onStartTime(
-    time: {
-      year: number;
-      month: number;
-      day: number;
-      hour: number;
-      minute: number;
-      second: number;
-    },
-    timezone: number,
-  ): void;
+  onStartTime(time: Omit<DiveTime, "utcOffset">, timezone: number): void;
   /** The type is a dc_field_type_t. */
   onValue(type: number, value: number): void;
   /** The usage is a dc_usage_t. */
   onGas(oxygen: number, helium: number, usage: number): void;
   onTank(
-    gasmix: number,
+    gas: number,
     volume: number,
-    workPressure: number,
-    beginPressure: number,
+    workingPressure: number,
+    startPressure: number,
     endPressure: number,
     usage: number,
   ): void;

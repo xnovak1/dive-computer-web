@@ -131,7 +131,7 @@ parse_samples (dc_parser_t *parser)
 	return status == DC_STATUS_UNSUPPORTED ? DC_STATUS_SUCCESS : status;
 }
 
-/* Passes out what the dive computer recorded. This does not need the device. */
+/* Passes out what the dive computer recorded. This does not need the dive computer. */
 EMSCRIPTEN_KEEPALIVE dc_status_t
 dcw_parse (dc_descriptor_t *descriptor, const unsigned char *data, size_t size)
 {
