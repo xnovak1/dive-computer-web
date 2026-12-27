@@ -81,7 +81,7 @@ function instructions(worktree, branch, state) {
     `The user's /implement hook prepared a git worktree for this task on the branch ${branch}: ${worktree}`,
     state,
     `Before anything else, call the EnterWorktree tool with the path ${worktree} and do all the work in that worktree. "The current branch" means ${branch}.`,
-    "A new worktree has no node_modules, no libdivecomputer sources and no WebAssembly build. Set them up as README.md describes when you need them. The build uses the Emscripten of the main checkout, so it is not downloaded again.",
+    "A new worktree has no node_modules, no libdivecomputer sources and no WebAssembly build. Set them up as README.md describes when you need them. All worktrees share one Emscripten installation per version, so the build only downloads it if that version is new.",
     "Do not link folders from another checkout into the worktree, because removing the worktree would delete their contents.",
   ].join("\n");
 }
