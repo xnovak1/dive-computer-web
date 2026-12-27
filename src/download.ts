@@ -1,9 +1,14 @@
 import type { Bridge, RawDive } from "./bridges/bridge.js";
 import { jspiBridge } from "./bridges/jspi.js";
 import type { DiveComputerDetails } from "./dive-computer-details.js";
+import { DiveComputerError } from "./errors.js";
 import type { Model } from "./models.js";
 import { prepareParser, type ParsedDive, type ParseRawData } from "./parse.js";
-import type { ChooseDiveComputer } from "./transport.js";
+import type {
+  ChooseDiveComputer,
+  ChosenDiveComputer,
+  OpenTransport,
+} from "./transport.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
 
 /** One dive as recorded by a dive computer. */
@@ -60,6 +65,9 @@ export interface LimitedDownloadOptions extends DownloadOptions {
  *
  * The first step opens the browser's device picker, so start iterating during a
  * user action such as a click. Leaving the loop early stops the download.
+ *
+ * Only one download can run at a time. After a failure the connection is closed,
+ * and a new download can start. Expected failures are `DiveComputerError`s.
  */
 export function downloadDives(
   model: Model,
@@ -72,6 +80,9 @@ export function downloadDives(
     options,
   );
 }
+
+/** Whether a download is choosing, connecting to or using a dive computer. */
+let isDownloading = false;
 
 /** Runs a download with a specific bridge and way of choosing a dive computer. */
 export async function* downloadThrough(
@@ -100,14 +111,22 @@ async function* deliverDives(
   options: LimitedDownloadOptions,
 ): AsyncGenerator<Dive, void, undefined> {
   const { signal, maxDives = Infinity } = options;
-  bridge.assertSupported();
-  // Comes before anything else is awaited, because browsers only show the
-  // device picker shortly after a user action.
-  const chosen = await choose();
-  const runDownload = await bridge.prepare(model);
-  const parse = await prepareParser(model, bridge.loadLibdivecomputer);
-  signal?.throwIfAborted();
-  const transport = await chosen.connect();
+  if (isDownloading) {
+    throw new DiveComputerError(
+      "downloadRunning",
+      "Another download is still running",
+    );
+  }
+  isDownloading = true;
+  const { runDownload, parse, transport } = await prepareAndConnect(
+    bridge,
+    choose,
+    model,
+    signal,
+  ).catch((error: unknown) => {
+    isDownloading = false;
+    throw error;
+  });
   const cancelRead = () => transport.cancelRead();
   signal?.addEventListener("abort", cancelRead);
 
@@ -135,6 +154,8 @@ async function* deliverDives(
   })
     .finally(() => transport.close())
     .finally(() => {
+      // Not when the loop ends, because an application may never finish it.
+      isDownloading = false;
       running = false;
       wake();
     });
@@ -157,6 +178,35 @@ async function* deliverDives(
     stopRequested = true;
     await finished.catch(() => {});
     signal?.removeEventListener("abort", cancelRead);
+  }
+}
+
+/** Does everything that comes before the download itself. */
+async function prepareAndConnect(
+  bridge: Bridge,
+  choose: ChooseDiveComputer,
+  model: Model,
+  signal: AbortSignal | undefined,
+) {
+  bridge.assertSupported();
+  // Comes before anything else is awaited, because browsers only show the
+  // device picker shortly after a user action.
+  const chosen = await choose();
+  const runDownload = await bridge.prepare(model);
+  const parse = await prepareParser(model, bridge.loadLibdivecomputer);
+  signal?.throwIfAborted();
+  return { runDownload, parse, transport: await connect(chosen) };
+}
+
+async function connect(chosen: ChosenDiveComputer): Promise<OpenTransport> {
+  try {
+    return await chosen.connect();
+  } catch (error) {
+    throw new DiveComputerError(
+      "connectionFailed",
+      "Could not connect to the dive computer. Bluetooth may have to be restarted on it",
+      { cause: error },
+    );
   }
 }
 

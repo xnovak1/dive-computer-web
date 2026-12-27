@@ -1,7 +1,7 @@
 import { prepareDetails } from "../dive-computer-details.js";
 import { toHex } from "../hex.js";
 import {
-  checkStatus,
+  createDownloadError,
   DC_STATUS,
   findDescriptor,
   TRANSPORT_BITS,
@@ -41,7 +41,10 @@ async function prepare(
 ): Promise<RunDownload> {
   // Set before libdivecomputer runs, and so before any import is called.
   let request!: DownloadRequest;
-  /** The last failure behind each status, to explain the final one. */
+  /**
+   * The first failure behind each status, to explain the final one. After a lost
+   * connection, the closing message fails too.
+   */
   const failures = new Map<number, unknown>();
 
   /** Turns a transport's failure into a dc_status_t for libdivecomputer. */
@@ -53,7 +56,7 @@ async function prepare(
         error instanceof TransportError
           ? FAILURE_STATUS[error.reason]
           : DC_STATUS.IO;
-      failures.set(status, error);
+      if (!failures.has(status)) failures.set(status, error);
       return status;
     }
   }
@@ -102,7 +105,9 @@ async function prepare(
       [descriptor, TRANSPORT_BITS[request.transport.type]],
       { async: true },
     );
-    checkStatus(status, failures.get(status));
+    if (status !== DC_STATUS.SUCCESS) {
+      throw createDownloadError(status, failures.get(status));
+    }
   };
 }
 

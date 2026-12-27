@@ -1,3 +1,4 @@
+import { DiveComputerError } from "../errors.js";
 import type { Model } from "../models.js";
 import {
   TransportError,
@@ -17,6 +18,12 @@ import {
 const CLOSE_GRACE_MS = 500;
 
 /**
+ * How long connecting may take. Browsers may never give up themselves, and no
+ * other download can start until this one has ended.
+ */
+const CONNECT_TIMEOUT_MS = 30_000;
+
+/**
  * Lets the diver choose a dive computer in the browser's device picker.
  * Must be called during a user action.
  */
@@ -25,12 +32,19 @@ export async function chooseBluetooth(
 ): Promise<ChosenDiveComputer> {
   const known = findBluetoothService(model);
   if (!known) {
-    throw new Error(
+    throw new DiveComputerError(
+      "unsupportedTransport",
       `Bluetooth is not available for the ${model.vendor} ${model.product}`,
     );
   }
+  if (!navigator.bluetooth) {
+    throw new DiveComputerError(
+      "unsupportedBrowser",
+      "This browser does not support Web Bluetooth, or the page was not loaded over HTTPS",
+    );
+  }
 
-  const device = await navigator.bluetooth.requestDevice({
+  const device = await requestDevice({
     // A device matches one of these. The names are needed as well, because a
     // dive computer may not advertise its service.
     filters: [
@@ -43,7 +57,50 @@ export async function chooseBluetooth(
   return { connect: () => connect(device, known) };
 }
 
+async function requestDevice(
+  options: RequestDeviceOptions,
+): Promise<BluetoothDevice> {
+  try {
+    return await navigator.bluetooth.requestDevice(options);
+  } catch (error) {
+    // Browsers also use this name when Bluetooth is not available. Only the
+    // message of the cause tells which it was.
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      throw new DiveComputerError(
+        "noDiveComputerChosen",
+        "No dive computer was chosen",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
 async function connect(
+  device: BluetoothDevice,
+  known: BluetoothService,
+): Promise<OpenTransport> {
+  const opening = open(device, known);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new TransportError("timeout"));
+      device.gatt!.disconnect();
+      // The browser may still connect later, when nobody is waiting any more.
+      opening.then(
+        (transport) => transport.close(),
+        () => {},
+      );
+    }, CONNECT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([opening, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function open(
   device: BluetoothDevice,
   known: BluetoothService,
 ): Promise<OpenTransport> {

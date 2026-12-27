@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 
 import { listModels } from "../src/index.js";
+import { removeJspi } from "./fakes/browser.js";
 
 test("lists the Shearwater Peregrine as a Bluetooth Low Energy model", async () => {
   const models = await listModels();
@@ -30,5 +31,13 @@ test("lists a model that only communicates over infrared without any transports"
     vendor: "Uwatec",
     product: "Smart Pro",
     transports: [],
+  });
+});
+
+test("fails clearly in a browser without JSPI", async () => {
+  removeJspi();
+
+  await expect(listModels()).rejects.toMatchObject({
+    code: "unsupportedBrowser",
   });
 });

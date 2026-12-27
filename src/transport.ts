@@ -31,10 +31,15 @@ export interface OpenTransport {
 
 /** A dive computer that the diver chose, but that is not connected yet. */
 export interface ChosenDiveComputer {
+  /** Settles within a limited time, because no other download can start before. */
   connect(): Promise<OpenTransport>;
 }
 
-/** Lets the diver choose a dive computer. */
+/**
+ * Lets the diver choose a dive computer. Rejects with a `DiveComputerError` if
+ * the browser or model does not support the transport, or if the diver chooses
+ * none.
+ */
 export type ChooseDiveComputer = () => Promise<ChosenDiveComputer>;
 
 const FAILURE_MESSAGES = {

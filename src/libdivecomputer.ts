@@ -1,3 +1,4 @@
+import { DiveComputerError } from "./errors.js";
 import type { Model, Transport } from "./models.js";
 import createLibdivecomputer, {
   type DownloadImports,
@@ -16,6 +17,7 @@ export const DC_STATUS = {
   IO: -6,
   TIMEOUT: -7,
   PROTOCOL: -8,
+  DATAFORMAT: -9,
   CANCELLED: -10,
 } as const;
 
@@ -36,7 +38,7 @@ const STATUS_NAMES: Readonly<Record<number, string>> = {
   [DC_STATUS.IO]: "input/output error",
   [DC_STATUS.TIMEOUT]: "timeout",
   [DC_STATUS.PROTOCOL]: "protocol error",
-  [-9]: "unreadable data",
+  [DC_STATUS.DATAFORMAT]: "unreadable data",
   [DC_STATUS.CANCELLED]: "cancelled",
 };
 
@@ -44,7 +46,8 @@ const STATUS_NAMES: Readonly<Record<number, string>> = {
 export function assertBrowserSupport(): void {
   // Everything in it needs JSPI, not only downloads.
   if (!("Suspending" in WebAssembly)) {
-    throw new Error(
+    throw new DiveComputerError(
+      "unsupportedBrowser",
       "This browser does not support WebAssembly JavaScript Promise Integration (JSPI)",
     );
   }
@@ -105,13 +108,54 @@ export function readName(lib: LibdivecomputerModule, descriptor: Pointer) {
   };
 }
 
-/** Throws if the status is an error. The cause says what led to it, if known. */
-export function checkStatus(status: number, cause?: unknown): void {
+/** Throws if the status is an error. */
+function checkStatus(status: number): void {
   if (status !== DC_STATUS.SUCCESS) {
-    const name = STATUS_NAMES[status] ?? "unknown error";
-    throw new Error(
-      `libdivecomputer failed with status ${status} (${name})`,
-      cause === undefined ? undefined : { cause },
-    );
+    throw new Error(`libdivecomputer failed (${describeStatus(status)})`);
   }
+}
+
+/**
+ * Returns the error for the status that a download failed with. The cause is what
+ * led to it, if known.
+ */
+export function createDownloadError(status: number, cause?: unknown): Error {
+  const detail = describeStatus(status);
+  const options = cause === undefined ? undefined : { cause };
+  switch (status) {
+    case DC_STATUS.IO:
+      return new DiveComputerError(
+        "connectionLost",
+        `The connection to the dive computer was lost. Bluetooth may have to be restarted on the dive computer (${detail})`,
+        options,
+      );
+    case DC_STATUS.TIMEOUT:
+      return new DiveComputerError(
+        "timeout",
+        `The dive computer did not answer in time (${detail})`,
+        options,
+      );
+    case DC_STATUS.DATAFORMAT:
+      return new DiveComputerError(
+        "unreadableData",
+        `The dive computer sent unreadable data (${detail})`,
+        options,
+      );
+    // The application gets the reason of its signal instead.
+    case DC_STATUS.CANCELLED:
+      return new DOMException("The download was cancelled", "AbortError");
+    // Drivers use every other status, too, when the dive computer refuses a
+    // request or answers something else than they expect.
+    default:
+      return new DiveComputerError(
+        "protocolError",
+        `The dive computer did not answer as expected (${detail})`,
+        options,
+      );
+  }
+}
+
+export function describeStatus(status: number): string {
+  const name = STATUS_NAMES[status] ?? "unknown error";
+  return `libdivecomputer status ${status}, ${name}`;
 }
