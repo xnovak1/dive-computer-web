@@ -20,6 +20,7 @@ export interface LibdivecomputerModule {
   _dc_descriptor_get_product(descriptor: Pointer): Pointer;
   _dc_descriptor_get_transports(descriptor: Pointer): number;
   _dcw_download(descriptor: Pointer, transport: number): Promise<number>;
+  _dcw_libdivecomputer_commit(): Pointer;
 
   /** Replaced whenever the memory grows, so it must not be kept. */
   HEAPU8: Uint8Array<ArrayBuffer>;

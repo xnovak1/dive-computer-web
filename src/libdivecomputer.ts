@@ -55,6 +55,12 @@ export async function loadLibdivecomputer(
   return createLibdivecomputer(imports && { imports });
 }
 
+/** Returns the libdivecomputer commit that the WebAssembly file was built from. */
+export async function readLibdivecomputerCommit(): Promise<string> {
+  const lib = await loadLibdivecomputer();
+  return lib.UTF8ToString(lib._dcw_libdivecomputer_commit());
+}
+
 /** Lists the dc_descriptor_t of every model. They are never freed. */
 export function listDescriptors(lib: LibdivecomputerModule): Pointer[] {
   // The iterator is not freed either, because every instance is short-lived.

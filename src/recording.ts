@@ -1,0 +1,130 @@
+import { toHex } from "./hex.js";
+import { readLibdivecomputerCommit } from "./libdivecomputer.js";
+import type { Model, Transport } from "./models.js";
+import {
+  TransportError,
+  type ChooseDiveComputer,
+  type OpenTransport,
+} from "./transport.js";
+
+/** The version of the format below. Raise it with every incompatible change. */
+export const RECORDING_VERSION = 1;
+
+/**
+ * The complete, timed history of one real exchange over a transport (ADR 0002).
+ * It can be stored as JSON.
+ */
+export interface Recording {
+  version: number;
+  model: Model;
+  transport: Transport;
+  /** When the connection was opened, in ISO 8601 format and UTC. */
+  date: string;
+  /** The user agent string of the browser. */
+  browser: string;
+  /** The commit of libdivecomputer that was talking to the dive computer. */
+  libdivecomputerCommit: string;
+  /** Every read and write in order, and the end of the connection. */
+  operations: RecordedOperation[];
+}
+
+/**
+ * One call to the transport and how it ended. A lost connection shows up as the
+ * failure of the next read or write, because the transport reports it there.
+ */
+export interface RecordedOperation {
+  type: "read" | "write" | "close";
+  /** When the call was made, in milliseconds since the connection was opened. */
+  start: number;
+  /** When the call ended, in milliseconds since the connection was opened. */
+  end: number;
+  /**
+   * The received or sent bytes in hexadecimal. Absent if nothing was received,
+   * but present for a write that failed.
+   */
+  data?: string;
+  /** Why the operation failed. Absent if it succeeded. */
+  failure?: TransportError["reason"] | "other";
+}
+
+/**
+ * Records the exchange with the dive computer that the diver chooses, whatever
+ * its transport. The recording is handed over when the connection has ended,
+ * also after a failure. It contains the serial number and real dives.
+ */
+export function record(
+  model: Model,
+  choose: ChooseDiveComputer,
+  onRecording: (recording: Recording) => void,
+): ChooseDiveComputer {
+  return async () => {
+    const chosen = await choose();
+    // Comes before connecting, so that a failure cannot strand the dive computer.
+    const libdivecomputerCommit = await readLibdivecomputerCommit();
+    return {
+      async connect() {
+        const transport = await chosen.connect();
+        const recording: Recording = {
+          version: RECORDING_VERSION,
+          model,
+          transport: transport.type,
+          date: new Date().toISOString(),
+          browser: navigator.userAgent,
+          libdivecomputerCommit,
+          operations: [],
+        };
+        return recordTransport(transport, recording, onRecording);
+      },
+    };
+  };
+}
+
+function recordTransport(
+  transport: OpenTransport,
+  recording: Recording,
+  onRecording: (recording: Recording) => void,
+): OpenTransport {
+  const opened = performance.now();
+  /** Browsers measure time in steps of 0.1 ms at best. */
+  const elapsed = () => Math.round((performance.now() - opened) * 10) / 10;
+
+  /** Performs an operation and records when and how it ended. */
+  async function perform<T>(
+    details: Pick<RecordedOperation, "type" | "data">,
+    action: (operation: RecordedOperation) => Promise<T>,
+  ): Promise<T> {
+    const start = elapsed();
+    const operation: RecordedOperation = { ...details, start, end: start };
+    recording.operations.push(operation);
+    try {
+      return await action(operation);
+    } catch (error) {
+      operation.failure =
+        error instanceof TransportError ? error.reason : "other";
+      throw error;
+    } finally {
+      operation.end = elapsed();
+    }
+  }
+
+  return {
+    type: transport.type,
+    setTimeout: (milliseconds) => transport.setTimeout(milliseconds),
+    read: (size) =>
+      perform({ type: "read" }, async (operation) => {
+        const bytes = await transport.read(size);
+        operation.data = toHex(bytes);
+        return bytes;
+      }),
+    write: (data) =>
+      perform({ type: "write", data: toHex(data) }, () =>
+        transport.write(data),
+      ),
+    sleep: (milliseconds) => transport.sleep(milliseconds),
+    purgeInput: () => transport.purgeInput(),
+    close: () =>
+      perform({ type: "close" }, () => transport.close()).finally(() =>
+        onRecording(recording),
+      ),
+  };
+}

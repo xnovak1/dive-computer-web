@@ -76,6 +76,7 @@ const exportedFunctions = [
   "_dc_descriptor_get_product",
   "_dc_descriptor_get_transports",
   "_dcw_download",
+  "_dcw_libdivecomputer_commit",
 ];
 const runtimeMethods = [
   "HEAPU8",

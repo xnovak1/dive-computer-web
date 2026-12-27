@@ -28,6 +28,9 @@ export interface ChosenDiveComputer {
   connect(): Promise<OpenTransport>;
 }
 
+/** Lets the diver choose a dive computer. */
+export type ChooseDiveComputer = () => Promise<ChosenDiveComputer>;
+
 /** An expected failure of a transport. */
 export class TransportError extends Error {
   override readonly name = "TransportError";

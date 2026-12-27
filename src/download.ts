@@ -1,7 +1,7 @@
 import type { Bridge } from "./bridges/bridge.js";
 import { jspiBridge } from "./bridges/jspi.js";
 import type { Model } from "./models.js";
-import type { ChosenDiveComputer } from "./transport.js";
+import type { ChooseDiveComputer } from "./transport.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
 
 /** One dive as recorded by a dive computer. */
@@ -31,7 +31,7 @@ export function downloadDives(
 /** Runs a download with a specific bridge and way of choosing a dive computer. */
 export async function* downloadThrough(
   bridge: Bridge,
-  choose: () => Promise<ChosenDiveComputer>,
+  choose: ChooseDiveComputer,
   model: Model,
 ): AsyncGenerator<Dive, void, undefined> {
   bridge.assertSupported();

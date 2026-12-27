@@ -36,6 +36,9 @@ export class FakePeregrine {
   /** Called before each reply. Returns false to stay silent. */
   beforeReply: (request: number[]) => boolean = () => true;
 
+  /** How long each reply takes, in milliseconds. */
+  replyDelay = 0;
+
   /** Whether it ended the session itself, instead of being cut off. */
   leftBluetoothMode = false;
 
@@ -52,6 +55,16 @@ export class FakePeregrine {
     });
   }
 
+  /** Loses the connection when the page asks for the second dive. */
+  disconnectAtSecondDive(): void {
+    let uploads = 0;
+    this.beforeReply = ([command]) => {
+      // The manifest is the first upload and the newest dive the second.
+      if (command === 0x35 && ++uploads === 3) this.bluetooth.disconnect();
+      return true;
+    };
+  }
+
   #receive(packet: Uint8Array): void {
     this.#message.push(...packet.subarray(PACKET_HEADER));
     if (this.#message.at(-1) !== END) return;
@@ -65,7 +78,10 @@ export class FakePeregrine {
       }, 20);
       return;
     }
-    if (this.beforeReply(request)) this.#reply(this.#answer(request));
+    if (!this.beforeReply(request)) return;
+    const reply = () => this.#reply(this.#answer(request));
+    if (this.replyDelay > 0) setTimeout(reply, this.replyDelay);
+    else reply();
   }
 
   #answer(request: number[]): number[] {
