@@ -15,25 +15,29 @@ import {
 } from "./fakes/peregrine.js";
 
 describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
-  function recordDownload(peregrine: FakePeregrine) {
+  function recordDownload(peregrine: FakePeregrine, maxDives?: number) {
     peregrine.bluetooth.install();
-    return recordFrom(() => chooseBluetooth(PEREGRINE));
+    return recordFrom(() => chooseBluetooth(PEREGRINE), maxDives);
   }
 
   /** Records a download, and returns the recording as read back from a file. */
-  async function recordFrom(choose: ChooseDiveComputer) {
+  async function recordFrom(choose: ChooseDiveComputer, maxDives?: number) {
     let file = "";
     const recorded = record(
       PEREGRINE,
       choose,
       (recording) => (file = JSON.stringify(recording)),
+      maxDives,
     );
-    const outcome = await run(downloadThrough(bridge, recorded, PEREGRINE));
+    const outcome = await run(
+      downloadThrough(bridge, recorded, PEREGRINE, maxDives),
+    );
     return { ...outcome, recording: JSON.parse(file) as Recording };
   }
 
   function replayDownload(recording: Recording) {
-    return run(downloadThrough(bridge, replay(recording), recording.model));
+    const { model, maxDives } = recording;
+    return run(downloadThrough(bridge, replay(recording), model, maxDives));
   }
 
   test("a replay delivers the dives of the recorded download, without the dive computer", async () => {
@@ -53,6 +57,30 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       error: undefined,
     });
     expect(peregrine.bluetooth.pickers).toHaveLength(1);
+  });
+
+  test("a recording can be limited to the newest dives, and replays the same way", async () => {
+    const newest = createDive("6a000003", 1000);
+    const second = createDive("69000002", 300);
+    const peregrine = new FakePeregrine([
+      newest,
+      second,
+      createDive("68000001", 300),
+    ]);
+    const { recording, ...recorded } = await recordDownload(peregrine, 2);
+
+    expect(recorded).toEqual({
+      dives: [
+        { id: "6a000003", rawData: newest },
+        { id: "69000002", rawData: second },
+      ],
+      error: undefined,
+    });
+    expect(recording.maxDives).toBe(2);
+    // The third dive, at 0x80000002, was never asked for.
+    expect(JSON.stringify(recording)).not.toContain("35103480000002");
+    expect(peregrine.leftBluetoothMode).toBe(true);
+    expect(await replayDownload(recording)).toEqual(recorded);
   });
 
   test("a recording says what it was made with", async () => {

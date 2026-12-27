@@ -59,6 +59,13 @@
         Record the download, to help test this library
       </label>
     </p>
+    <p>
+      <label>
+        Record only the newest
+        <input type="number" id="max-dives" min="1" step="1" disabled />
+        dives (leave empty for all)
+      </label>
+    </p>
     <section id="recording" hidden>
       <h3>Recording</h3>
       <p>
@@ -66,9 +73,11 @@
           This recording contains the serial number of your dive computer and
           your real dives.
         </strong>
-        Anyone you give the file to can read them. If you don't save the
-        recording, it is lost when you close this page or start another
-        download.
+        With a limit, it still shows the date, start and end time and maximum
+        depth of older dives, possibly including deleted ones, because the dive
+        computer sends its whole list of dives first. Anyone you give the file
+        to can read them. If you don't save the recording, it is lost when you
+        close this page or start another download.
       </p>
       <p><a id="save-recording">Save the recording</a></p>
     </section>

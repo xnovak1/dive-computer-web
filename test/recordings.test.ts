@@ -24,6 +24,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
         bridge,
         replay(recording),
         recording.model,
+        recording.maxDives,
       )) {
         dives.push(dive);
       }

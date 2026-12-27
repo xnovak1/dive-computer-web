@@ -39,7 +39,7 @@ If the raw dive data is unreadable, `dive.parsed` is absent and `parseDive` reje
 
 ### Models
 
-So far it can only attempt Shearwater models over Bluetooth, all of them untested models, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. Dives have been downloaded from a real Shearwater Peregrine, at about 20 seconds per dive in Chrome on Windows 10.
+So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. All other models are untested.
 
 ## Development
 
@@ -74,6 +74,8 @@ npm run build:wasm
 
 The demo page can record a download and save it as a JSON file, also when the download fails after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
 
+To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
+
 In tests, a recording can stand in for the dive computer:
 
 ```ts
@@ -84,6 +86,7 @@ for await (const dive of downloadThrough(
   bridge,
   replay(recording, "full"), // or "original" for the original timing
   recording.model,
+  recording.maxDives, // only there if the recording was limited
 )) {
   // …
 }
