@@ -36,6 +36,9 @@ export class FakePeregrine {
   /** Called before each reply. Returns false to stay silent. */
   beforeReply: (request: number[]) => boolean = () => true;
 
+  /** How long each reply takes, in milliseconds. */
+  replyDelay = 0;
+
   /** Whether it ended the session itself, instead of being cut off. */
   leftBluetoothMode = false;
 
@@ -65,7 +68,10 @@ export class FakePeregrine {
       }, 20);
       return;
     }
-    if (this.beforeReply(request)) this.#reply(this.#answer(request));
+    if (!this.beforeReply(request)) return;
+    const reply = () => this.#reply(this.#answer(request));
+    if (this.replyDelay > 0) setTimeout(reply, this.replyDelay);
+    else reply();
   }
 
   #answer(request: number[]): number[] {

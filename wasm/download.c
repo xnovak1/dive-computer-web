@@ -9,6 +9,8 @@
 #include <libdivecomputer/descriptor.h>
 #include <libdivecomputer/device.h>
 
+#include "revision.h"
+
 dc_status_t dcw_set_timeout (int timeout);
 dc_status_t dcw_read (void *data, size_t size, size_t *actual);
 dc_status_t dcw_write (const void *data, size_t size);
@@ -94,6 +96,13 @@ static int
 is_cancelled (void *userdata)
 {
 	return dcw_is_cancelled ();
+}
+
+/* The commit libdivecomputer was built from. dc_version leaves it out for releases. */
+EMSCRIPTEN_KEEPALIVE const char *
+dcw_revision (void)
+{
+	return DC_VERSION_REVISION;
 }
 
 /* Downloads every dive, newest first. This never changes the dive computer (ADR 0005). */

@@ -34,6 +34,25 @@
       Turn on Bluetooth on your dive computer, then press Download next to its
       model.
     </p>
+    <p>
+      <label>
+        <input type="checkbox" id="record" />
+        Record the download, to help test this library
+      </label>
+    </p>
+    <section id="recording" hidden>
+      <h3>Recording</h3>
+      <p>
+        <strong>
+          This recording contains the serial number of your dive computer and
+          your real dives.
+        </strong>
+        Anyone you give the file to can read them. If you don't save the
+        recording, it is lost when you close this page or start another
+        download.
+      </p>
+      <p><a id="save-recording">Save the recording</a></p>
+    </section>
     <ol id="dives"></ol>
     <h2>Models</h2>
     <p id="status" role="status">Loading models…</p>

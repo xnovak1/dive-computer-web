@@ -1,3 +1,5 @@
+import { jspiBridge } from "../src/bridges/jspi.js";
+import { downloadThrough } from "../src/download.js";
 import {
   downloadDives,
   listModels,
@@ -5,6 +7,8 @@ import {
   type Model,
   type Transport,
 } from "../src/index.js";
+import { record, type Recording } from "../src/recording.js";
+import { chooseBluetooth } from "../src/transports/bluetooth.js";
 
 const TRANSPORT_NAMES: Record<Transport, string> = {
   ble: "Bluetooth Low Energy",
@@ -17,6 +21,10 @@ const status = document.querySelector("#status")!;
 const rows = document.querySelector("#models")!;
 const downloadStatus = document.querySelector("#download-status")!;
 const diveList = document.querySelector("#dives")!;
+const recordOption = document.querySelector<HTMLInputElement>("#record")!;
+const recordingSection = document.querySelector<HTMLElement>("#recording")!;
+const recordingLink =
+  document.querySelector<HTMLAnchorElement>("#save-recording")!;
 
 try {
   const models = await listModels();
@@ -50,11 +58,15 @@ function createRow(model: Model): HTMLTableRowElement {
 async function download(model: Model): Promise<void> {
   setButtonsDisabled(true);
   diveList.replaceChildren();
+  recordingSection.hidden = true;
   downloadStatus.textContent = `Connecting to the ${model.product}…`;
   downloadStatus.scrollIntoView({ block: "center" });
   let count = 0;
   try {
-    for await (const dive of downloadDives(model)) {
+    const dives = recordOption.checked
+      ? downloadAndRecord(model)
+      : downloadDives(model);
+    for await (const dive of dives) {
       diveList.append(createDiveItem(dive));
       downloadStatus.textContent = `Downloading… ${++count} dives so far`;
     }
@@ -67,7 +79,30 @@ async function download(model: Model): Promise<void> {
   }
 }
 
+/** Downloads like downloadDives, and offers the recording at the end. */
+function downloadAndRecord(model: Model) {
+  const choose = record(model, () => chooseBluetooth(model), offerRecording);
+  return downloadThrough(jspiBridge, choose, model);
+}
+
+/** Also called after a failed download, whose recording is just as useful. */
+function offerRecording(recording: Recording): void {
+  const { vendor, product } = recording.model;
+  const day = recording.date.slice(0, 10);
+  URL.revokeObjectURL(recordingLink.href);
+  recordingLink.href = URL.createObjectURL(
+    new Blob([JSON.stringify(recording, null, 2)], {
+      type: "application/json",
+    }),
+  );
+  recordingLink.download = `${vendor}-${product}-${day}.json`
+    .toLowerCase()
+    .replaceAll(" ", "-");
+  recordingSection.hidden = false;
+}
+
 function setButtonsDisabled(disabled: boolean): void {
+  recordOption.disabled = disabled;
   for (const button of rows.querySelectorAll("button")) {
     button.disabled = disabled;
   }

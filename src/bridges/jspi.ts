@@ -1,3 +1,4 @@
+import { toHex } from "../hex.js";
 import {
   assertBrowserSupport,
   checkStatus,
@@ -96,10 +97,4 @@ async function prepare(model: Model): Promise<RunDownload> {
 
 function copyBytes(lib: LibdivecomputerModule, data: Pointer, size: number) {
   return lib.HEAPU8.slice(data, data + size);
-}
-
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
 }
