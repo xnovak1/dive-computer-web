@@ -1,5 +1,6 @@
 // Compiles libdivecomputer to WebAssembly with the Emscripten version pinned in
-// .emscripten-version, which is installed into .emsdk on the first run.
+// .emscripten-version. The first run installs it into emsdk/<version> in the .git
+// folder, where all worktrees share it.
 //
 // The sources are compiled directly, because the autotools build fails on the
 // POSIX serial driver.
@@ -9,12 +10,14 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 
 process.chdir(path.join(import.meta.dirname, ".."));
 
@@ -23,12 +26,14 @@ const emscriptenVersion = readFileSync(".emscripten-version", "utf8").trim();
 const sourceDir = "libdivecomputer";
 const buildDir = "build";
 const outputDir = "src/wasm";
-const installedVersionFile = ".emsdk/installed-version";
+const emsdkDir = await findEmsdkDir();
+/** Separates the version from the process ID in the name of a running installation. */
+const INSTALLING = ".installing-";
 
 if (!existsSync(`${sourceDir}/configure.ac`)) {
   await run("git", ["submodule", "update", "--init", sourceDir]);
 }
-if (readInstalledVersion() !== emscriptenVersion) {
+if (!existsSync(emsdkDir)) {
   await installEmscripten();
 }
 
@@ -100,42 +105,90 @@ await emcc([
   `${outputDir}/libdivecomputer.js`,
 ]);
 
-function readInstalledVersion() {
-  return existsSync(installedVersionFile)
-    ? readFileSync(installedVersionFile, "utf8").trim()
-    : undefined;
+/**
+ * Returns the folder of the pinned Emscripten version. It only ever holds a
+ * complete installation, and is never changed or removed, because a build in
+ * another worktree may be using it.
+ */
+async function findEmsdkDir() {
+  const gitDir = await run("git", ["rev-parse", "--git-common-dir"], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  return path.resolve(gitDir.trim(), "emsdk", emscriptenVersion);
 }
 
+/** Installs into a folder of its own first, so that builds can run in parallel. */
 async function installEmscripten() {
-  removeDir(".emsdk");
-  await run("git", [
-    ...["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"],
-    ...["--branch", emscriptenVersion],
-    "https://github.com/emscripten-core/emsdk",
-    ".emsdk",
-  ]);
-  if (isWindows) {
-    await installWindowsPython();
+  removeAbandonedInstallations();
+  const dir = `${emsdkDir}${INSTALLING}${process.pid}`;
+  try {
+    await run("git", [
+      ...["-c", "advice.detachedHead=false", "clone", "--quiet"],
+      ...["--depth", "1", "--branch", emscriptenVersion],
+      "https://github.com/emscripten-core/emsdk",
+      dir,
+    ]);
+    if (isWindows) {
+      await installWindowsPython(dir);
+    }
+    for (const command of ["install", "activate"]) {
+      await runEmscriptenTool(dir, "emsdk", [command, emscriptenVersion]);
+    }
+    await moveIntoPlace(dir);
+  } finally {
+    removeDir(dir);
   }
-  await runEmscriptenTool(".emsdk/emsdk", ["install", emscriptenVersion]);
-  await runEmscriptenTool(".emsdk/emsdk", ["activate", emscriptenVersion]);
-  // The marker is written last, so an interrupted installation is started again.
-  writeFileSync(installedVersionFile, `${emscriptenVersion}\n`);
+}
+
+async function moveIntoPlace(dir) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      renameSync(dir, emsdkDir);
+      return;
+    } catch (error) {
+      // Another build finished the same installation first.
+      if (existsSync(emsdkDir)) return;
+      // On Windows, a virus scanner can hold on to new files for a moment.
+      if (attempt === 20) throw error;
+      await sleep(500);
+    }
+  }
+}
+
+/** Removes what builds left behind that were stopped while installing. */
+function removeAbandonedInstallations() {
+  const parent = path.dirname(emsdkDir);
+  if (!existsSync(parent)) return;
+  for (const name of readdirSync(parent)) {
+    const [, pid] = name.split(INSTALLING);
+    if (pid && !isRunning(Number(pid))) {
+      removeDir(path.join(parent, name));
+    }
+  }
+}
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== "ESRCH";
+  }
 }
 
 /**
  * Installs the Python that emsdk bundles for Windows. emsdk would download it
  * too, but emsdk itself needs a recent Python to start.
  */
-async function installWindowsPython() {
-  const { archive, dir, name } = windowsPython();
+async function installWindowsPython(emsdk) {
+  const { archive, dir, name } = windowsPython(emsdk);
   const url = `https://storage.googleapis.com/webassembly/emscripten-releases-builds/deps/${archive}`;
   console.log(`Downloading ${url}`);
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Could not download ${url}: HTTP ${response.status}`);
   }
-  const archivePath = `.emsdk/${archive}`;
+  const archivePath = `${emsdk}/${archive}`;
   writeFileSync(archivePath, Buffer.from(await response.arrayBuffer()));
   mkdirSync(dir, { recursive: true });
   // The full path avoids Git's tar, which cannot extract zip files.
@@ -148,9 +201,9 @@ async function installWindowsPython() {
   writeFileSync(`${dir}/.emsdk_version`, `${name}\n`);
 }
 
-function windowsPython() {
+function windowsPython(emsdk) {
   const manifest = JSON.parse(
-    readFileSync(".emsdk/emsdk_manifest.json", "utf8"),
+    readFileSync(`${emsdk}/emsdk_manifest.json`, "utf8"),
   );
   const arch = process.arch === "arm64" ? "arm64" : "x86_64";
   const python = manifest.tools.find(
@@ -159,7 +212,7 @@ function windowsPython() {
   return {
     name: `python-${python.version}-${python.bitness}bit`,
     archive: python.url_windows,
-    dir: `.emsdk/python/${python.version}_${python.bitness}bit`,
+    dir: `${emsdk}/python/${python.version}_${python.bitness}bit`,
   };
 }
 
@@ -203,17 +256,21 @@ async function writeVersionHeaders() {
 }
 
 function emcc(args) {
-  return runEmscriptenTool(".emsdk/upstream/emscripten/emcc", args);
+  return runEmscriptenTool(emsdkDir, "upstream/emscripten/emcc", args);
 }
 
 /**
  * Runs an Emscripten tool. On Windows its launcher is a batch file, which Node.js
  * can only start through a shell, so the Python script behind it is run directly.
  */
-function runEmscriptenTool(tool, args) {
+function runEmscriptenTool(emsdk, tool, args) {
   return isWindows
-    ? run(`${windowsPython().dir}/python.exe`, ["-E", `${tool}.py`, ...args])
-    : run(tool, args);
+    ? run(`${windowsPython(emsdk).dir}/python.exe`, [
+        "-E",
+        `${emsdk}/${tool}.py`,
+        ...args,
+      ])
+    : run(`${emsdk}/${tool}`, args);
 }
 
 /** Runs one job per CPU at a time. A failure stops new jobs from starting. */

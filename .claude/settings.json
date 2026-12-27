@@ -1,1 +1,18 @@
-{}
+{
+  "hooks": {
+    "UserPromptExpansion": [
+      {
+        "matcher": "implement",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/implement-worktree.mjs"],
+            "timeout": 120,
+            "statusMessage": "Creating a worktree from main"
+          }
+        ]
+      }
+    ]
+  }
+}
