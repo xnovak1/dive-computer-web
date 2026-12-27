@@ -1,0 +1,32 @@
+import type { Dive } from "../download.js";
+import type { Model } from "../models.js";
+import type { OpenTransport } from "../transport.js";
+
+/**
+ * A way of letting libdivecomputer, which waits for bytes, work with a browser
+ * transport, which cannot wait (ADR 0001).
+ */
+export interface Bridge {
+  /** Throws a clear error if the bridge cannot run in this browser. */
+  assertSupported(): void;
+  /**
+   * Loads everything one download from the model needs. This comes before
+   * connecting, because a dive computer that is disconnected without
+   * libdivecomputer's closing message may refuse to connect again.
+   */
+  prepare(model: Model): Promise<RunDownload>;
+}
+
+/**
+ * Runs the prepared download, once. Settles when libdivecomputer has ended its
+ * session with the dive computer, and leaves the transport open.
+ */
+export type RunDownload = (request: DownloadRequest) => Promise<void>;
+
+export interface DownloadRequest {
+  transport: OpenTransport;
+  /** Called for each dive as it arrives, newest first. */
+  onDive(dive: Dive): void;
+  /** Checked regularly. Once true, the download stops early. */
+  isCancelled(): boolean;
+}

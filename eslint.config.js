@@ -19,6 +19,12 @@ export default defineConfig(
     },
   },
   {
+    files: ["wasm/imports.js"],
+    languageOptions: {
+      globals: { addToLibrary: "readonly", Module: "readonly" },
+    },
+  },
+  {
     files: ["**/*.ts"],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: { parserOptions: { projectService: true } },

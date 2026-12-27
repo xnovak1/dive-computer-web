@@ -48,22 +48,20 @@ const compileFlags = [
 ];
 // Emscripten's limits.h also defines PAGESIZE, so some files warn about redefining
 // it. That is harmless as long as libdivecomputer's own definition comes last.
-const sources = readdirSync(`${sourceDir}/src`)
-  .filter((file) => file.endsWith(".c"))
-  .filter((file) => !["serial_posix.c", "serial_win32.c"].includes(file))
-  .sort();
+const sources = [
+  "wasm/download.c",
+  ...readdirSync(`${sourceDir}/src`)
+    .filter((file) => file.endsWith(".c"))
+    .filter((file) => !["serial_posix.c", "serial_win32.c"].includes(file))
+    .sort()
+    .map((file) => `${sourceDir}/src/${file}`),
+];
 const objects = sources.map(
   (file) => `${buildDir}/objects/${path.basename(file, ".c")}.o`,
 );
 const jobs = sources.map(
   (file, index) => () =>
-    emcc([
-      ...compileFlags,
-      "-c",
-      `${sourceDir}/src/${file}`,
-      "-o",
-      objects[index],
-    ]),
+    emcc([...compileFlags, "-c", file, "-o", objects[index]]),
 );
 await runInParallel(jobs);
 
@@ -73,8 +71,15 @@ const exportedFunctions = [
   "_dc_descriptor_get_vendor",
   "_dc_descriptor_get_product",
   "_dc_descriptor_get_transports",
+  "_dcw_download",
 ];
-const runtimeMethods = ["UTF8ToString", "getValue", "stackAlloc"];
+const runtimeMethods = [
+  "HEAPU8",
+  "UTF8ToString",
+  "getValue",
+  "setValue",
+  "stackAlloc",
+];
 
 // The .wasm file stays separate from the JavaScript (ADR 0003). The types of the
 // exports are in src/wasm/libdivecomputer.d.ts.
@@ -86,6 +91,10 @@ await emcc([
   "-sEXPORT_ES6",
   "-sENVIRONMENT=web",
   "-sSINGLE_FILE=0",
+  "-sALLOW_MEMORY_GROWTH",
+  "-sJSPI",
+  "-sJSPI_EXPORTS=dcw_download",
+  "--js-library=wasm/imports.js",
   `-sEXPORTED_FUNCTIONS=${exportedFunctions.join(",")}`,
   `-sEXPORTED_RUNTIME_METHODS=${runtimeMethods.join(",")}`,
   "-o",
