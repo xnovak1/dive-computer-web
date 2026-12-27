@@ -39,7 +39,7 @@ If the raw dive data is unreadable, `dive.parsed` is absent and `parseDive` reje
 
 ### Models
 
-So far it can only attempt Shearwater models over Bluetooth, all of them untested models, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. Dives have been downloaded from a real Shearwater Peregrine, at about 20 seconds per dive in Chrome on Windows 10.
+So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. All other models are untested.
 
 ## Development
 
