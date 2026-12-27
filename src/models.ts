@@ -2,6 +2,7 @@ import {
   listDescriptors,
   loadLibdivecomputer,
   readName,
+  TRANSPORT_BITS,
 } from "./libdivecomputer.js";
 import type { LibdivecomputerModule, Pointer } from "./wasm/libdivecomputer.js";
 
@@ -21,14 +22,6 @@ export interface Model {
    */
   transports: Transport[];
 }
-
-/** The values of dc_transport_t for the transports this library offers. */
-export const TRANSPORT_BITS: Readonly<Record<Transport, number>> = {
-  ble: 1 << 5,
-  serial: 1 << 0,
-  usbhid: 1 << 2,
-  usb: 1 << 1,
-};
 
 const TRANSPORTS = Object.keys(TRANSPORT_BITS) as Transport[];
 

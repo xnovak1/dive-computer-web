@@ -1,4 +1,11 @@
-import { FakeBluetooth, fromHex } from "./bluetooth.js";
+import type { Model } from "../../src/index.js";
+import { FakeBluetooth, fromHex, toHex } from "./bluetooth.js";
+
+export const PEREGRINE: Model = {
+  vendor: "Shearwater",
+  product: "Peregrine",
+  transports: ["ble"],
+};
 
 /** The message libdivecomputer ends a session with, as seen in issue #7. */
 export const CLOSING_MESSAGE = "0100ff0105002e902000c0";
@@ -67,7 +74,7 @@ export class FakePeregrine {
         return [0x62, ...request.slice(1), ...readValue(request)];
       case 0x35: {
         // Start an upload.
-        const address = Number.parseInt(toDigits(request.slice(3, 7)), 16);
+        const address = Number.parseInt(toHex(request.slice(3, 7)), 16);
         const data =
           address === MANIFEST_ADDRESS
             ? this.#manifest()
@@ -83,7 +90,7 @@ export class FakePeregrine {
       case 0x37: // End the upload.
         return [0x77, 0x00];
       default:
-        throw new Error(`Unexpected request ${toDigits(request)}`);
+        throw new Error(`Unexpected request ${toHex(request)}`);
     }
   }
 
@@ -163,10 +170,6 @@ function unescape(bytes: number[]): number[] {
     else result.push(bytes[++i] === 0xdc ? END : ESC);
   }
   return result;
-}
-
-function toDigits(bytes: number[]): string {
-  return bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function ascii(text: string): number[] {

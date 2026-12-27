@@ -19,7 +19,7 @@ button.onclick = async () => {
 
 `downloadDives` opens the browser's device picker, so call it and start the loop in a click handler. Dives arrive newest first. If a download fails, the dives it already delivered are still good, but older ones may be missing.
 
-So far this works with Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. No dive has been downloaded from a real dive computer yet.
+So far it can only attempt Shearwater models over Bluetooth, all of them untested models, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. No dive has been downloaded from a real dive computer yet.
 
 ## Development
 

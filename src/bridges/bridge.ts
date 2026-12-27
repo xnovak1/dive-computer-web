@@ -10,14 +10,20 @@ export interface Bridge {
   /** Throws a clear error if the bridge cannot run in this browser. */
   assertSupported(): void;
   /**
-   * Runs one download. Settles once libdivecomputer has ended its session with
-   * the dive computer, and leaves the transport open.
+   * Loads everything one download from the model needs. This comes before
+   * connecting, because a dive computer that is disconnected without
+   * libdivecomputer's closing message may refuse to connect again.
    */
-  download(request: DownloadRequest): Promise<void>;
+  prepare(model: Model): Promise<RunDownload>;
 }
 
+/**
+ * Runs the prepared download, once. Settles when libdivecomputer has ended its
+ * session with the dive computer, and leaves the transport open.
+ */
+export type RunDownload = (request: DownloadRequest) => Promise<void>;
+
 export interface DownloadRequest {
-  model: Pick<Model, "vendor" | "product">;
   transport: OpenTransport;
   /** Called for each dive as it arrives, newest first. */
   onDive(dive: Dive): void;

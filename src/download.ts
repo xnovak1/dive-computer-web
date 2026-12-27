@@ -1,8 +1,8 @@
 import type { Bridge } from "./bridges/bridge.js";
 import { jspiBridge } from "./bridges/jspi.js";
 import type { Model } from "./models.js";
-import type { OpenTransport } from "./transport.js";
-import { openBluetooth } from "./transports/bluetooth.js";
+import type { ChosenDiveComputer } from "./transport.js";
+import { chooseBluetooth } from "./transports/bluetooth.js";
 
 /** One dive as recorded by a dive computer. */
 export interface Dive {
@@ -25,19 +25,21 @@ export interface Dive {
 export function downloadDives(
   model: Model,
 ): AsyncGenerator<Dive, void, undefined> {
-  return downloadThrough(jspiBridge, () => openBluetooth(model), model);
+  return downloadThrough(jspiBridge, () => chooseBluetooth(model), model);
 }
 
-/** Runs a download with a specific bridge and transport. */
+/** Runs a download with a specific bridge and way of choosing a dive computer. */
 export async function* downloadThrough(
   bridge: Bridge,
-  openTransport: () => Promise<OpenTransport>,
+  choose: () => Promise<ChosenDiveComputer>,
   model: Model,
 ): AsyncGenerator<Dive, void, undefined> {
   bridge.assertSupported();
-  // Opened before anything else is awaited, because browsers only show the
+  // Comes before anything else is awaited, because browsers only show the
   // device picker shortly after a user action.
-  const transport = await openTransport();
+  const chosen = await choose();
+  const runDownload = await bridge.prepare(model);
+  const transport = await chosen.connect();
 
   // The dives are queued, so a slow application does not hold up the dive
   // computer until it gives up.
@@ -45,16 +47,14 @@ export async function* downloadThrough(
   let wake = () => {};
   let running = true;
   let cancelled = false;
-  const finished = bridge
-    .download({
-      model,
-      transport,
-      onDive(dive) {
-        arrived.push(dive);
-        wake();
-      },
-      isCancelled: () => cancelled,
-    })
+  const finished = runDownload({
+    transport,
+    onDive(dive) {
+      arrived.push(dive);
+      wake();
+    },
+    isCancelled: () => cancelled,
+  })
     .finally(() => transport.close())
     .finally(() => {
       running = false;

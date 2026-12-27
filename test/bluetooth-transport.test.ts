@@ -1,20 +1,19 @@
 import { expect, test } from "vitest";
 
 import type { Model } from "../src/index.js";
-import { openBluetooth } from "../src/transports/bluetooth.js";
+import { chooseBluetooth } from "../src/transports/bluetooth.js";
 import { FakeBluetooth, fromHex } from "./fakes/bluetooth.js";
-import { PEREGRINE_BLUETOOTH } from "./fakes/peregrine.js";
+import { PEREGRINE, PEREGRINE_BLUETOOTH } from "./fakes/peregrine.js";
 
-const PEREGRINE: Model = {
-  vendor: "Shearwater",
-  product: "Peregrine",
-  transports: ["ble"],
-};
 const MAX_SIZE = 514;
+
+async function connect() {
+  return (await chooseBluetooth(PEREGRINE)).connect();
+}
 
 async function open() {
   const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
-  return { bluetooth, transport: await openBluetooth(PEREGRINE) };
+  return { bluetooth, transport: await connect() };
 }
 
 test("asks for devices with a Shearwater service or name only", async () => {
@@ -44,7 +43,7 @@ test.each([
   async (model) => {
     const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
 
-    await expect(openBluetooth(model)).rejects.toThrow(
+    await expect(chooseBluetooth(model)).rejects.toThrow(
       `Bluetooth is not available for the ${model.vendor} ${model.product}`,
     );
     expect(bluetooth.pickers).toEqual([]);
@@ -57,7 +56,7 @@ test("disconnects when the chosen device lacks the expected service", async () =
     service: "0000180f-0000-1000-8000-00805f9b34fb",
   }).install();
 
-  await expect(openBluetooth(PEREGRINE)).rejects.toThrow("No such service");
+  await expect(connect()).rejects.toThrow("No such service");
   expect(bluetooth.connected).toBe(false);
 });
 

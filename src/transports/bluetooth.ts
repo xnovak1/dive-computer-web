@@ -1,6 +1,13 @@
 import type { Model } from "../models.js";
-import { TransportError, type OpenTransport } from "../transport.js";
-import { findBluetoothService } from "./bluetooth-services.js";
+import {
+  TransportError,
+  type ChosenDiveComputer,
+  type OpenTransport,
+} from "../transport.js";
+import {
+  findBluetoothService,
+  type BluetoothService,
+} from "./bluetooth-services.js";
 
 /**
  * How long the dive computer gets to end the connection itself. Web Bluetooth
@@ -10,10 +17,12 @@ import { findBluetoothService } from "./bluetooth-services.js";
 const CLOSE_GRACE_MS = 500;
 
 /**
- * Lets the diver choose a dive computer in the browser's device picker and
- * connects to it. Must be called during a user action.
+ * Lets the diver choose a dive computer in the browser's device picker.
+ * Must be called during a user action.
  */
-export async function openBluetooth(model: Model): Promise<OpenTransport> {
+export async function chooseBluetooth(
+  model: Model,
+): Promise<ChosenDiveComputer> {
   const known = findBluetoothService(model);
   if (!known) {
     throw new Error(
@@ -31,6 +40,13 @@ export async function openBluetooth(model: Model): Promise<OpenTransport> {
     // Without this, the page may not use the service of a device found by name.
     optionalServices: [known.service],
   });
+  return { connect: () => connect(device, known) };
+}
+
+async function connect(
+  device: BluetoothDevice,
+  known: BluetoothService,
+): Promise<OpenTransport> {
   const server = await device.gatt!.connect();
   try {
     const service = await server.getPrimaryService(known.service);

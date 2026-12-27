@@ -1,3 +1,4 @@
+import type { Transport } from "./models.js";
 import createLibdivecomputer, {
   type LibdivecomputerImports,
   type LibdivecomputerModule,
@@ -16,15 +17,23 @@ export const DC_STATUS = {
   PROTOCOL: -8,
 } as const;
 
+/** The values of dc_transport_t for the transports this library offers. */
+export const TRANSPORT_BITS: Readonly<Record<Transport, number>> = {
+  ble: 1 << 5,
+  serial: 1 << 0,
+  usbhid: 1 << 2,
+  usb: 1 << 1,
+};
+
 const STATUS_NAMES: Readonly<Record<number, string>> = {
   [-1]: "unsupported operation",
   [-2]: "invalid arguments",
   [-3]: "out of memory",
   [-4]: "no device found",
   [-5]: "access denied",
-  [-6]: "input/output error",
-  [-7]: "timeout",
-  [-8]: "protocol error",
+  [DC_STATUS.IO]: "input/output error",
+  [DC_STATUS.TIMEOUT]: "timeout",
+  [DC_STATUS.PROTOCOL]: "protocol error",
   [-9]: "unreadable data",
   [-10]: "cancelled",
 };

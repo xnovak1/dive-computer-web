@@ -23,6 +23,11 @@ export interface OpenTransport {
   close(): Promise<void>;
 }
 
+/** A dive computer that the diver chose, but that is not connected yet. */
+export interface ChosenDiveComputer {
+  connect(): Promise<OpenTransport>;
+}
+
 /** An expected failure of a transport. */
 export class TransportError extends Error {
   override readonly name = "TransportError";

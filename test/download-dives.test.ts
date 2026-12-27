@@ -1,17 +1,14 @@
 import { expect, onTestFinished, test } from "vitest";
 
-import { downloadDives, type Dive, type Model } from "../src/index.js";
+import { downloadDives, type Dive } from "../src/index.js";
+import { fromHex } from "./fakes/bluetooth.js";
 import {
   CLOSING_MESSAGE,
   createDive,
   FakePeregrine,
+  PEREGRINE,
 } from "./fakes/peregrine.js";
 
-const PEREGRINE: Model = {
-  vendor: "Shearwater",
-  product: "Peregrine",
-  transports: ["ble"],
-};
 const ENDED = [`write ${CLOSING_MESSAGE}`, "disconnect"];
 
 async function collect(download: AsyncIterable<Dive>): Promise<Dive[]> {
@@ -51,7 +48,6 @@ test("times out when the dive computer never answers, without freezing the page"
   clearInterval(timer);
   expect(longestPause).toBeGreaterThan(0);
   expect(longestPause).toBeLessThan(500);
-  expect(endOfSession(peregrine)).toEqual(ENDED);
 });
 
 test("delivers the dives that arrived before the connection was lost, then fails", async () => {
@@ -91,11 +87,13 @@ test("stops and ends the session when the application leaves the loop", async ()
   ]);
   peregrine.bluetooth.install();
 
+  const ids: string[] = [];
   for await (const dive of downloadDives(PEREGRINE)) {
-    expect(dive.id).toBe("6a000002");
+    ids.push(dive.id);
     break;
   }
 
+  expect(ids).toEqual(["6a000002"]);
   expect(endOfSession(peregrine)).toEqual(ENDED);
   // The second dive alone would take hundreds of messages.
   expect(peregrine.bluetooth.history.length).toBeLessThan(100);
@@ -126,4 +124,42 @@ test("fails clearly in a browser without JSPI, before opening the device picker"
     "This browser does not support",
   );
   expect(bluetooth.pickers).toEqual([]);
+});
+
+test("ends the session after a timeout", async () => {
+  const peregrine = new FakePeregrine([]);
+  peregrine.beforeReply = () => false;
+  peregrine.bluetooth.install();
+
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toThrow();
+
+  expect(endOfSession(peregrine)).toEqual(ENDED);
+});
+
+test("does not connect when the download cannot start", async () => {
+  // A connection dropped without a session can leave the Peregrine unreachable.
+  const { bluetooth } = new FakePeregrine([]);
+  bluetooth.install();
+
+  await expect(
+    collect(downloadDives({ ...PEREGRINE, product: "Unknown" })),
+  ).rejects.toThrow("Unknown model");
+
+  expect(bluetooth.pickers).toHaveLength(1);
+  expect(bluetooth.history).toEqual([]);
+});
+
+test("does not blame a lost connection for an earlier protocol error", async () => {
+  const peregrine = new FakePeregrine([]);
+  peregrine.beforeReply = () => {
+    peregrine.bluetooth.notify(fromHex("0100aaaaaaaac0"));
+    peregrine.bluetooth.disconnect();
+    return false;
+  };
+  peregrine.bluetooth.install();
+
+  await expect(collect(downloadDives(PEREGRINE))).rejects.toSatisfy(
+    (error: Error) =>
+      error.message.includes("protocol error") && error.cause === undefined,
+  );
 });
