@@ -1,4 +1,5 @@
 import type { Dive } from "../download.js";
+import type { LoadLibdivecomputer } from "../libdivecomputer.js";
 import type { Model } from "../models.js";
 import type { OpenTransport } from "../transport.js";
 
@@ -9,6 +10,11 @@ import type { OpenTransport } from "../transport.js";
 export interface Bridge {
   /** Throws a clear error if the bridge cannot run in this browser. */
   assertSupported(): void;
+  /**
+   * Loads the WebAssembly build made for this bridge. The whole download uses it,
+   * also to parse the dives, so that no other build has to be loaded.
+   */
+  loadLibdivecomputer: LoadLibdivecomputer;
   /**
    * Loads everything one download from the model needs. This comes before
    * connecting, because a dive computer that is disconnected without

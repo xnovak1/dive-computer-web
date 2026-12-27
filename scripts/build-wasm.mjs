@@ -1,5 +1,5 @@
-// Compiles libdivecomputer to WebAssembly with the Emscripten version pinned in
-// .emscripten-version. The first run installs it into emsdk/<version> in the .git
+// Compiles libdivecomputer to WebAssembly, once for each bridge, with the
+// Emscripten version pinned in .emscripten-version. The first run installs it into emsdk/<version> in the .git
 // folder, where all worktrees share it.
 //
 // The sources are compiled directly, because the autotools build fails on the
@@ -85,30 +85,45 @@ const exportedFunctions = [
 const runtimeMethods = [
   "HEAPU8",
   "UTF8ToString",
+  "ccall",
   "getValue",
   "setValue",
   "stackAlloc",
 ];
 
-// The .wasm file stays separate from the JavaScript (ADR 0003). The types of the
-// exports are in src/wasm/libdivecomputer.d.ts.
-await emcc([
-  ...objects,
-  "-Os",
-  "-sSTRICT",
-  "-sMODULARIZE",
-  "-sEXPORT_ES6",
-  "-sENVIRONMENT=web",
-  "-sSINGLE_FILE=0",
-  "-sALLOW_MEMORY_GROWTH",
-  "-sJSPI",
-  "-sJSPI_EXPORTS=dcw_download",
-  "--js-library=wasm/imports.js",
-  `-sEXPORTED_FUNCTIONS=${exportedFunctions.join(",")}`,
-  `-sEXPORTED_RUNTIME_METHODS=${runtimeMethods.join(",")}`,
-  "-o",
-  `${outputDir}/libdivecomputer.js`,
+// Each bridge gets its own build, made from the same objects. README.md explains
+// the Asyncify settings.
+await runInParallel([
+  () => link("libdivecomputer", ["-sJSPI", "-sJSPI_EXPORTS=dcw_download"]),
+  () =>
+    link("libdivecomputer-asyncify", [
+      "-sASYNCIFY",
+      "-sASYNCIFY_STACK_SIZE=65536",
+    ]),
 ]);
+
+/**
+ * Links a build for one bridge. The .wasm file stays separate from the JavaScript
+ * (ADR 0003). The types of the exports are in src/wasm/libdivecomputer.d.ts.
+ */
+function link(name, bridgeFlags) {
+  return emcc([
+    ...objects,
+    "-Os",
+    "-sSTRICT",
+    "-sMODULARIZE",
+    "-sEXPORT_ES6",
+    "-sENVIRONMENT=web",
+    "-sSINGLE_FILE=0",
+    "-sALLOW_MEMORY_GROWTH",
+    ...bridgeFlags,
+    "--js-library=wasm/imports.js",
+    `-sEXPORTED_FUNCTIONS=${exportedFunctions.join(",")}`,
+    `-sEXPORTED_RUNTIME_METHODS=${runtimeMethods.join(",")}`,
+    "-o",
+    `${outputDir}/${name}.js`,
+  ]);
+}
 
 /**
  * Returns the folder of the pinned Emscripten version. It only ever holds a

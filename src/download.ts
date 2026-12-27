@@ -52,7 +52,7 @@ export async function* downloadThrough(
   // device picker shortly after a user action.
   const chosen = await choose();
   const runDownload = await bridge.prepare(model);
-  const parse = await prepareParser(model);
+  const parse = await prepareParser(model, bridge.loadLibdivecomputer);
   const transport = await chosen.connect();
 
   // The dives are queued, so a slow application does not hold up the dive

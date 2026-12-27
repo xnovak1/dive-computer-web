@@ -9,7 +9,7 @@ export default defineConfig(
     "build/",
     "dist/",
     "libdivecomputer/",
-    "src/wasm/libdivecomputer.js",
+    "src/wasm/*.js",
   ]),
   js.configs.recommended,
   {

@@ -39,9 +39,9 @@ const STATUS_NAMES: Readonly<Record<number, string>> = {
   [-10]: "cancelled",
 };
 
-/** Throws a clear error if this browser cannot run the WebAssembly file. */
+/** Throws a clear error if this browser cannot run the build in the package. */
 export function assertBrowserSupport(): void {
-  // Everything needs JSPI, because the WebAssembly file is built for it.
+  // Everything in it needs JSPI, not only downloads.
   if (!("Suspending" in WebAssembly)) {
     throw new Error(
       "This browser does not support WebAssembly JavaScript Promise Integration (JSPI)",
@@ -49,12 +49,16 @@ export function assertBrowserSupport(): void {
   }
 }
 
-export async function loadLibdivecomputer(
+/** Loads a new instance of a WebAssembly build of libdivecomputer. */
+export type LoadLibdivecomputer = (
   imports?: DownloadImports | ParserImports,
-): Promise<LibdivecomputerModule> {
+) => Promise<LibdivecomputerModule>;
+
+/** Loads the build that is part of the package. */
+export const loadLibdivecomputer: LoadLibdivecomputer = async (imports) => {
   assertBrowserSupport();
   return createLibdivecomputer(imports && { imports });
-}
+};
 
 /** Returns the libdivecomputer commit that the WebAssembly file was built from. */
 export async function readLibdivecomputerCommit(): Promise<string> {

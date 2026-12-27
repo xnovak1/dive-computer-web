@@ -1,0 +1,93 @@
+import { toHex } from "../hex.js";
+import {
+  checkStatus,
+  DC_STATUS,
+  findDescriptor,
+  TRANSPORT_BITS,
+  type LoadLibdivecomputer,
+} from "../libdivecomputer.js";
+import type { Model } from "../models.js";
+import { TransportError } from "../transport.js";
+import type {
+  LibdivecomputerModule,
+  Pointer,
+} from "../wasm/libdivecomputer.js";
+import type { DownloadRequest, RunDownload } from "./bridge.js";
+
+/** The bit of dc_direction_t for received bytes. */
+const DC_DIRECTION_INPUT = 1;
+
+/**
+ * Prepares a download with a build that suspends the WebAssembly code while a
+ * transport works.
+ */
+export async function prepareSuspending(
+  load: LoadLibdivecomputer,
+  model: Model,
+): Promise<RunDownload> {
+  // Set before libdivecomputer runs, and so before any import is called.
+  let request!: DownloadRequest;
+  /** The last failure behind each status, to explain the final one. */
+  const failures = new Map<number, unknown>();
+
+  /** Turns a transport's failure into a dc_status_t for libdivecomputer. */
+  async function toStatus(action: () => Promise<number | void>) {
+    try {
+      return (await action()) ?? DC_STATUS.SUCCESS;
+    } catch (error) {
+      const status =
+        error instanceof TransportError && error.reason === "timeout"
+          ? DC_STATUS.TIMEOUT
+          : DC_STATUS.IO;
+      failures.set(status, error);
+      return status;
+    }
+  }
+
+  const lib = await load({
+    setTimeout(milliseconds) {
+      request.transport.setTimeout(milliseconds);
+      return DC_STATUS.SUCCESS;
+    },
+    read: (data, size, actualOut) =>
+      toStatus(async () => {
+        const bytes = await request.transport.read(size);
+        // Cutting a packet short would lose data without anyone noticing.
+        if (bytes.length > size) return DC_STATUS.PROTOCOL;
+        lib.HEAPU8.set(bytes, data);
+        lib.setValue(actualOut, bytes.length, "i32");
+        return DC_STATUS.SUCCESS;
+      }),
+    write: (data, size) =>
+      toStatus(() => request.transport.write(copyBytes(lib, data, size))),
+    sleep: (milliseconds) =>
+      toStatus(() => request.transport.sleep(milliseconds)),
+    purge(direction) {
+      if (direction & DC_DIRECTION_INPUT) request.transport.purgeInput();
+      return DC_STATUS.SUCCESS;
+    },
+    onDive: (data, size, id, idSize) =>
+      request.onDive({
+        id: toHex(copyBytes(lib, id, idSize)),
+        rawData: copyBytes(lib, data, size),
+      }),
+    isCancelled: () => request.isCancelled(),
+  });
+
+  const descriptor = findDescriptor(lib, model);
+  return async (downloadRequest) => {
+    request = downloadRequest;
+    const status = await lib.ccall(
+      "dcw_download",
+      "number",
+      ["number", "number"],
+      [descriptor, TRANSPORT_BITS[request.transport.type]],
+      { async: true },
+    );
+    checkStatus(status, failures.get(status));
+  };
+}
+
+function copyBytes(lib: LibdivecomputerModule, data: Pointer, size: number) {
+  return lib.HEAPU8.slice(data, data + size);
+}

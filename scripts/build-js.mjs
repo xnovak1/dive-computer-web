@@ -1,4 +1,5 @@
-// Compiles the TypeScript sources to dist and copies the WebAssembly build there.
+// Compiles the TypeScript sources of the package to dist and copies the build of
+// libdivecomputer for its bridge there.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -17,6 +18,7 @@ if (status !== 0) {
 }
 
 mkdirSync("dist/wasm", { recursive: true });
-for (const file of ["libdivecomputer.js", "libdivecomputer.wasm"]) {
-  copyFileSync(`src/wasm/${file}`, `dist/wasm/${file}`);
+for (const extension of ["d.ts", "js", "wasm"]) {
+  const file = `wasm/libdivecomputer.${extension}`;
+  copyFileSync(`src/${file}`, `dist/${file}`);
 }

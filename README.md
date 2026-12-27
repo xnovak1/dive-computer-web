@@ -52,7 +52,7 @@ npm ci
 npm run build:wasm
 ```
 
-`npm run build:wasm` compiles [libdivecomputer](https://github.com/libdivecomputer/libdivecomputer) to `src/wasm/libdivecomputer.wasm`. The first run installs the Emscripten version pinned in `.emscripten-version` into `.git/emsdk`, which takes about 1.6 GB and is shared by all worktrees. Versions that are no longer used can be deleted there by hand.
+`npm run build:wasm` compiles [libdivecomputer](https://github.com/libdivecomputer/libdivecomputer) to one `.wasm` file for each [bridge](#bridges) in `src/wasm`. The first run installs the Emscripten version pinned in `.emscripten-version` into `.git/emsdk`, which takes about 1.6 GB and is shared by all worktrees. Versions that are no longer used can be deleted there by hand.
 
 When a pull changes the pinned libdivecomputer commit, update the submodule before building again, because `git pull` leaves it on the old commit:
 
@@ -68,7 +68,24 @@ npm run build:wasm
 | `npm run lint`      | Runs ESLint                                                    |
 | `npm run format`    | Formats the code with Prettier                                 |
 | `npm run typecheck` | Checks the types                                               |
-| `npm run build`     | Builds the `.wasm` file and the package in `dist`              |
+| `npm run build`     | Builds the `.wasm` files and the package in `dist`             |
+
+### Bridges
+
+libdivecomputer waits for bytes, but browser transports cannot wait. A bridge solves this, and several are built to compare them ([ADR 0001](docs/adr/0001-compare-three-bridges-ship-one.md)). Each has its own build of libdivecomputer, made from the same compiled sources. The demo page can switch between them.
+
+| Bridge   | Build in `src/wasm`             | In the package |
+| -------- | ------------------------------- | -------------- |
+| JSPI     | `libdivecomputer.wasm`          | Yes            |
+| Asyncify | `libdivecomputer-asyncify.wasm` | No             |
+
+The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify bridge needs no such browser feature, because Emscripten rewrites the code so that it can save its call stack, return to the browser and continue later. That makes the code larger and slower, depending on these settings in `scripts/build-wasm.mjs`:
+
+- **`ASYNCIFY`** rewrites every function that may be running while libdivecomputer waits. The `.wasm` file grows from 344 KB to 581 KB, or from 148 KB to 203 KB gzipped.
+- **`ASYNCIFY_IGNORE_INDIRECT`** is off, which is the default. Turning it on would keep the file at 344 KB, but downloads would fail: libdivecomputer calls its drivers and the transport through function pointers, and those functions would not be rewritten. This also means that functions that never wait, such as parsers, are rewritten, because Emscripten cannot tell them apart.
+- **`ASYNCIFY_ONLY`, `ASYNCIFY_REMOVE` and `ASYNCIFY_ADD`** are not used. They could make the file smaller by listing functions by hand, but one mistake breaks a driver, and only the Peregrine's can be tested.
+- **`ASYNCIFY_STACK_SIZE`** is 64 KB instead of the default 4 KB. It limits the saved call stack, and has no effect on the file size. The replays in `test/recordings` need less than 400 bytes, but other drivers may need more, and a download hangs without an error when the space runs out.
+- **`-Os`** is used for both builds. With `-O3`, the Asyncify build grows by another 1%.
 
 ### Recordings
 
