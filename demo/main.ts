@@ -22,9 +22,14 @@ const rows = document.querySelector("#models")!;
 const downloadStatus = document.querySelector("#download-status")!;
 const diveList = document.querySelector("#dives")!;
 const recordOption = document.querySelector<HTMLInputElement>("#record")!;
+const maxDivesInput = document.querySelector<HTMLInputElement>("#max-dives")!;
 const recordingSection = document.querySelector<HTMLElement>("#recording")!;
 const recordingLink =
   document.querySelector<HTMLAnchorElement>("#save-recording")!;
+
+recordOption.onchange = updateMaxDivesInput;
+// Browsers can restore the checkbox when the page is reloaded.
+updateMaxDivesInput();
 
 try {
   const models = await listModels();
@@ -56,6 +61,8 @@ function createRow(model: Model): HTMLTableRowElement {
 }
 
 async function download(model: Model): Promise<void> {
+  // A disabled input counts as valid.
+  if (!maxDivesInput.reportValidity()) return;
   setControlsDisabled(true);
   // Each link keeps the raw dive data of its dive in memory until it is revoked.
   for (const link of diveList.querySelectorAll("a")) {
@@ -85,8 +92,16 @@ async function download(model: Model): Promise<void> {
 
 /** Downloads like downloadDives, and offers the recording at the end. */
 function downloadAndRecord(model: Model) {
-  const choose = record(model, () => chooseBluetooth(model), offerRecording);
-  return downloadThrough(jspiBridge, choose, model);
+  const maxDives = maxDivesInput.value
+    ? maxDivesInput.valueAsNumber
+    : undefined;
+  const choose = record(
+    model,
+    () => chooseBluetooth(model),
+    offerRecording,
+    maxDives,
+  );
+  return downloadThrough(jspiBridge, choose, model, maxDives);
 }
 
 /** Also called after a failed download, whose recording is just as useful. */
@@ -105,8 +120,13 @@ function offerRecording(recording: Recording): void {
   recordingSection.hidden = false;
 }
 
+function updateMaxDivesInput(): void {
+  maxDivesInput.disabled = !recordOption.checked;
+}
+
 function setControlsDisabled(disabled: boolean): void {
   recordOption.disabled = disabled;
+  maxDivesInput.disabled = disabled || !recordOption.checked;
   for (const button of rows.querySelectorAll("button")) {
     button.disabled = disabled;
   }

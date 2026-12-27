@@ -37,11 +37,15 @@ export function downloadDives(
   return downloadThrough(jspiBridge, () => chooseBluetooth(model), model);
 }
 
-/** Runs a download with a specific bridge and way of choosing a dive computer. */
+/**
+ * Runs a download with a specific bridge and way of choosing a dive computer. It
+ * can be limited to the newest dives, and then stops as soon as it has them.
+ */
 export async function* downloadThrough(
   bridge: Bridge,
   choose: ChooseDiveComputer,
   model: Model,
+  maxDives = Infinity,
 ): AsyncGenerator<Dive, void, undefined> {
   bridge.assertSupported();
   // Comes before anything else is awaited, because browsers only show the
@@ -56,11 +60,15 @@ export async function* downloadThrough(
   const arrived: RawDive[] = [];
   let wake = () => {};
   let running = true;
+  let count = 0;
   let cancelled = false;
   const finished = runDownload({
     transport,
     onDive(dive) {
       arrived.push(dive);
+      // Decided here and not in the loop below, so that a replay stops at the
+      // same point as its recording.
+      if (++count >= maxDives) cancelled = true;
       wake();
     },
     isCancelled: () => cancelled,

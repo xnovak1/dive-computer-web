@@ -74,6 +74,8 @@ npm run build:wasm
 
 The demo page can record a download and save it as a JSON file, also when the download fails after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
 
+To keep a recording short, limit it to the newest dives. The dive computer sends its list of dives first, so the recording still contains that list, including older dives, but not their data.
+
 In tests, a recording can stand in for the dive computer:
 
 ```ts
@@ -84,6 +86,7 @@ for await (const dive of downloadThrough(
   bridge,
   replay(recording, "full"), // or "original" for the original timing
   recording.model,
+  recording.maxDives, // only there if the recording was limited
 )) {
   // …
 }

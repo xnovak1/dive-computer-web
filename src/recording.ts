@@ -24,6 +24,11 @@ export interface Recording {
   browser: string;
   /** The commit of libdivecomputer that was talking to the dive computer. */
   libdivecomputerCommit: string;
+  /**
+   * How many of the newest dives the download was limited to. A replay needs the
+   * same limit. Absent if there was none.
+   */
+  maxDives?: number;
   /** Every read and write in order, and the end of the connection. */
   operations: RecordedOperation[];
 }
@@ -50,12 +55,14 @@ export interface RecordedOperation {
 /**
  * Records the exchange with the dive computer that the diver chooses, whatever
  * its transport. The recording is handed over when the connection has ended,
- * also after a failure. It contains the serial number and real dives.
+ * also after a failure. It contains the serial number and real dives. If the
+ * download is limited to the newest dives, pass the same limit here.
  */
 export function record(
   model: Model,
   choose: ChooseDiveComputer,
   onRecording: (recording: Recording) => void,
+  maxDives?: number,
 ): ChooseDiveComputer {
   return async () => {
     const chosen = await choose();
@@ -71,6 +78,7 @@ export function record(
           date: new Date().toISOString(),
           browser: navigator.userAgent,
           libdivecomputerCommit,
+          ...(maxDives !== undefined && { maxDives }),
           operations: [],
         };
         return recordTransport(transport, recording, onRecording);
