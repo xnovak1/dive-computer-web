@@ -60,18 +60,18 @@ export async function* downloadThrough(
   const arrived: RawDive[] = [];
   let wake = () => {};
   let running = true;
-  let count = 0;
-  let cancelled = false;
+  let arrivedCount = 0;
+  let stopRequested = false;
   const finished = runDownload({
     transport,
     onDive(dive) {
       arrived.push(dive);
       // Decided here and not in the loop below, so that a replay stops at the
       // same point as its recording.
-      if (++count >= maxDives) cancelled = true;
+      if (++arrivedCount >= maxDives) stopRequested = true;
       wake();
     },
-    isCancelled: () => cancelled,
+    isCancelled: () => stopRequested,
   })
     .finally(() => transport.close())
     .finally(() => {
@@ -94,7 +94,7 @@ export async function* downloadThrough(
     }
     await finished;
   } finally {
-    cancelled = true;
+    stopRequested = true;
     await finished.catch(() => {});
   }
 }

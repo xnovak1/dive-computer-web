@@ -27,9 +27,9 @@ const recordingSection = document.querySelector<HTMLElement>("#recording")!;
 const recordingLink =
   document.querySelector<HTMLAnchorElement>("#save-recording")!;
 
-recordOption.onchange = updateMaxDivesInput;
+recordOption.onchange = () => setControlsDisabled(false);
 // Browsers can restore the checkbox when the page is reloaded.
-updateMaxDivesInput();
+setControlsDisabled(false);
 
 try {
   const models = await listModels();
@@ -118,10 +118,6 @@ function offerRecording(recording: Recording): void {
     .toLowerCase()
     .replaceAll(" ", "-");
   recordingSection.hidden = false;
-}
-
-function updateMaxDivesInput(): void {
-  maxDivesInput.disabled = !recordOption.checked;
 }
 
 function setControlsDisabled(disabled: boolean): void {
