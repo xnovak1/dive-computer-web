@@ -20,6 +20,8 @@ export class FakeBluetooth {
   /** Everything that happened on the radio, in order. */
   readonly history: string[] = [];
   connected = false;
+  /** Called when the page has connected, before it knows. */
+  onConnect = () => {};
 
   readonly #device = new EventTarget();
   readonly #characteristic = new EventTarget();
@@ -32,6 +34,7 @@ export class FakeBluetooth {
         this.#operation(() => {
           this.connected = true;
           this.history.push("connect");
+          this.onConnect();
           return server;
         }),
       disconnect: () => this.disconnect(),

@@ -39,6 +39,12 @@ export class FakePeregrine {
   /** How long each reply takes, in milliseconds. */
   replyDelay = 0;
 
+  /** As sent: eight hexadecimal digits. */
+  serialNumber = "00000000";
+
+  /** The number that stands for the model, which is 9 for the Peregrine. */
+  modelNumber = 9;
+
   /** Whether it ended the session itself, instead of being cut off. */
   leftBluetoothMode = false;
 
@@ -57,12 +63,22 @@ export class FakePeregrine {
 
   /** Loses the connection when the page asks for the second dive. */
   disconnectAtSecondDive(): void {
-    let uploads = 0;
-    this.beforeReply = ([command]) => {
-      // The manifest is the first upload and the newest dive the second.
-      if (command === 0x35 && ++uploads === 3) this.bluetooth.disconnect();
+    this.#beforeSecondDive(() => {
+      this.bluetooth.disconnect();
       return true;
-    };
+    });
+  }
+
+  /** Does not answer when the page asks for the second dive. */
+  fallSilentAtSecondDive(): void {
+    this.#beforeSecondDive(() => false);
+  }
+
+  #beforeSecondDive(beforeReply: () => boolean): void {
+    let uploads = 0;
+    this.beforeReply = ([command]) =>
+      // The manifest is the first upload and the newest dive the second.
+      command === 0x35 && ++uploads === 3 ? beforeReply() : true;
   }
 
   #receive(packet: Uint8Array): void {
@@ -87,7 +103,7 @@ export class FakePeregrine {
   #answer(request: number[]): number[] {
     switch (request[0]) {
       case 0x22: // Read a value.
-        return [0x62, ...request.slice(1), ...readValue(request)];
+        return [0x62, ...request.slice(1), ...this.#readValue(request)];
       case 0x35: {
         // Start an upload.
         const address = Number.parseInt(toHex(request.slice(3, 7)), 16);
@@ -107,6 +123,21 @@ export class FakePeregrine {
         return [0x77, 0x00];
       default:
         throw new Error(`Unexpected request ${toHex(request)}`);
+    }
+  }
+
+  #readValue([, high, low]: number[]): number[] {
+    switch ((high! << 8) | low!) {
+      case 0x8010: // Serial number
+        return ascii(this.serialNumber);
+      case 0x8011: // Firmware version
+        return ascii("V93");
+      case 0x8021: // Logbook type
+        return [0x01, 0x80, 0, 0, 0, 0, 0, 0, 0];
+      case 0x8060: // Model number
+        return [this.modelNumber];
+      default:
+        throw new Error("Unexpected value");
     }
   }
 
@@ -142,21 +173,6 @@ export function createDive(startTime: string, size: number): Uint8Array {
   const dive = Uint8Array.from({ length: size }, (_, i) => (i * 7) % 256);
   dive.set(fromHex(startTime), 12);
   return dive;
-}
-
-function readValue([, high, low]: number[]): number[] {
-  switch ((high! << 8) | low!) {
-    case 0x8010: // Serial number
-      return ascii("00000000");
-    case 0x8011: // Firmware version
-      return ascii("V93");
-    case 0x8021: // Logbook type
-      return [0x01, 0x80, 0, 0, 0, 0, 0, 0, 0];
-    case 0x8060: // Model number
-      return [9];
-    default:
-      throw new Error("Unexpected value");
-  }
 }
 
 /** Shearwater's compression, without shortening the runs of zeros. */

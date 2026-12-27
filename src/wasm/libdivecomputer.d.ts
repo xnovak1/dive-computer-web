@@ -11,6 +11,9 @@ export interface DownloadImports {
   sleep(milliseconds: number): Promise<number>;
   purge(direction: number): number;
   onDive(data: Pointer, size: number, id: Pointer, idSize: number): void;
+  onProgress(fraction: number): void;
+  /** Unsigned numbers arrive as signed ones, so 0xFFFFFFFF is -1. */
+  onDiveComputer(model: number, firmware: number, serial: number): void;
   isCancelled(): boolean;
 }
 
@@ -44,6 +47,10 @@ export interface LibdivecomputerModule {
   _dc_descriptor_get_vendor(descriptor: Pointer): Pointer;
   _dc_descriptor_get_product(descriptor: Pointer): Pointer;
   _dc_descriptor_get_transports(descriptor: Pointer): number;
+  /** Returns a dc_family_t. */
+  _dc_descriptor_get_type(descriptor: Pointer): number;
+  /** Returns the number of the model, which is only unique within its family. */
+  _dc_descriptor_get_model(descriptor: Pointer): number;
   _dcw_libdivecomputer_commit(): Pointer;
   _dcw_parse(descriptor: Pointer, data: Pointer, size: number): number;
   _malloc(size: number): Pointer;

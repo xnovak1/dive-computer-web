@@ -19,6 +19,31 @@ button.onclick = async () => {
 
 `downloadDives` opens the browser's device picker, so call it and start the loop in a click handler. Dives arrive newest first. If a download fails, the dives it already delivered are still good, but older ones may be missing.
 
+### Progress and cancelling
+
+```ts
+const controller = new AbortController();
+cancelButton.onclick = () => controller.abort();
+
+try {
+  for await (const dive of downloadDives(model, {
+    signal: controller.signal,
+    onProgress: (fraction) => (progressBar.value = fraction),
+    onDiveComputer: ({ model, serialNumber, firmware }) => {
+      // …
+    },
+  })) {
+    // …
+  }
+} catch (error) {
+  if (!controller.signal.aborted) throw error;
+}
+```
+
+- **Progress** is an estimate from 0 to 1. On the Peregrine it moves about once per dive.
+- **The dive computer** tells its serial number, firmware and model before the first dive. The model can differ from the one that was chosen. A value that is not known is absent.
+- **Cancelling** also interrupts waiting for the dive computer. The loop still gets the dives that have arrived by then, and rejects with the reason of the signal. While the dive computer is connecting, a cancel only takes effect once that has ended.
+
 ### Parsed dives
 
 `dive.parsed` holds the start time, duration, depths, temperatures, dive mode, gases, tanks and samples of a dive.
@@ -81,7 +106,7 @@ libdivecomputer waits for bytes, but browser transports cannot wait. A bridge so
 
 The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify bridge needs no such browser feature, because Emscripten rewrites the code so that it can save its call stack, return to the browser and continue later. That makes the code larger and slower, depending on these settings in `scripts/build-wasm.mjs`:
 
-- **`ASYNCIFY`** rewrites every function that may be running while libdivecomputer waits. The `.wasm` file grows from 344 KB to 581 KB, or from 148 KB to 203 KB gzipped.
+- **`ASYNCIFY`** rewrites every function that may be running while libdivecomputer waits. The `.wasm` file grows from 344 KB to 582 KB, or from 148 KB to 203 KB gzipped.
 - **`ASYNCIFY_IGNORE_INDIRECT`** is off, which is the default. Turning it on would keep the file at 344 KB, but downloads would fail: libdivecomputer calls its drivers and the transport through function pointers, and those functions would not be rewritten. This also means that functions that never wait, such as parsers, are rewritten, because Emscripten cannot tell them apart.
 - **`ASYNCIFY_ONLY`, `ASYNCIFY_REMOVE` and `ASYNCIFY_ADD`** are not used. They could make the file smaller by listing functions by hand, but one mistake breaks a driver, and only the Peregrine's can be tested.
 - **`ASYNCIFY_STACK_SIZE`** is 64 KB instead of the default 4 KB. It limits the saved call stack, and has no effect on the file size. Replays of the recordings in `test/recordings` need less than 400 bytes, but other drivers may need more. When the space runs out, the download usually hangs, with an error only in the console.
@@ -89,7 +114,7 @@ The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify brid
 
 ### Recordings
 
-The demo page can record a download and save it as a JSON file, also when the download fails after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
+The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
 
 To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
 
@@ -103,13 +128,13 @@ for await (const dive of downloadThrough(
   bridge,
   replay(recording, "full"), // or "original" for the original timing
   recording.model,
-  recording.maxDives, // only there if the recording was limited
+  { maxDives: recording.maxDives }, // only there if the recording was limited
 )) {
   // …
 }
 ```
 
-`downloadThrough` is what `downloadDives` runs internally, with the bridge and the dive computer left open. The replay fails as soon as the library does something that is not in the recording, such as sending different bytes. That error only reaches a loop that runs to the end, not one that is left early. Replay tests run with every bridge in `test/bridges.ts`.
+`downloadThrough` is what `downloadDives` runs internally, with the bridge and the dive computer left open. The replay fails as soon as the library does something that is not in the recording, such as sending different bytes. That error only reaches a loop that runs to the end, not one that is left early or cancelled. The replay of a cancelled download has to be cancelled at the same point. Replay tests run with every bridge in `test/bridges.ts`.
 
 The recordings in `test/recordings` are replayed by `test/recordings.test.ts`. Next to each one is a `.dives.json` file with the dives it has to deliver, raw and parsed. To add a recording:
 

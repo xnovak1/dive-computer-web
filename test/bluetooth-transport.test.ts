@@ -92,6 +92,31 @@ test("times out when no packet arrives, and can still read afterwards", async ()
   expect(await transport.read(MAX_SIZE)).toEqual(fromHex("0100aa"));
 });
 
+test("fails a waiting read when it is cancelled, and can still read afterwards", async () => {
+  const { bluetooth, transport } = await open();
+  transport.setTimeout(60_000);
+
+  const read = transport.read(MAX_SIZE);
+  transport.cancelRead();
+
+  await expect(read).rejects.toMatchObject({ reason: "cancelled" });
+  // Many dive computers answer the message that ends the session.
+  const next = transport.read(MAX_SIZE);
+  setTimeout(() => bluetooth.notify(fromHex("0100aa")), 20);
+  expect(await next).toEqual(fromHex("0100aa"));
+});
+
+test("ignores the cancel of a read when none is waiting", async () => {
+  const { bluetooth, transport } = await open();
+  transport.setTimeout(1000);
+  transport.cancelRead();
+
+  const read = transport.read(MAX_SIZE);
+  setTimeout(() => bluetooth.notify(fromHex("0100aa")), 20);
+
+  expect(await read).toEqual(fromHex("0100aa"));
+});
+
 test("discards queued packets on request", async () => {
   const { bluetooth, transport } = await open();
   transport.setTimeout(20);

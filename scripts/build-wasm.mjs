@@ -76,6 +76,8 @@ const exportedFunctions = [
   "_dc_descriptor_get_vendor",
   "_dc_descriptor_get_product",
   "_dc_descriptor_get_transports",
+  "_dc_descriptor_get_type",
+  "_dc_descriptor_get_model",
   "_dcw_download",
   "_dcw_libdivecomputer_commit",
   "_dcw_parse",

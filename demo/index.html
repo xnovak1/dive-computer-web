@@ -25,6 +25,17 @@
           color-mix(in srgb, currentColor 20%, transparent);
         text-align: left;
       }
+      #running-download {
+        display: flex;
+        gap: 1rem;
+        align-items: center;
+      }
+      #running-download[hidden] {
+        display: none;
+      }
+      progress {
+        flex: 1;
+      }
       #dives li {
         margin-block: 0.75rem;
       }
@@ -52,6 +63,11 @@
     <p id="download-status" role="status">
       Turn on Bluetooth on your dive computer, then press Download next to its
       model.
+    </p>
+    <p id="dive-computer" role="status"></p>
+    <p id="running-download" hidden>
+      <progress id="progress" aria-label="Download progress"></progress>
+      <button id="cancel" type="button">Cancel</button>
     </p>
     <p>
       <label>

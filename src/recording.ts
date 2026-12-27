@@ -48,7 +48,10 @@ export interface RecordedOperation {
    * but present for a write that failed.
    */
   data?: string;
-  /** Why the operation failed. Absent if it succeeded. */
+  /**
+   * Why the operation failed. Absent if it succeeded. A download that was
+   * cancelled between two reads only shows up as an early end of the session.
+   */
   failure?: TransportError["reason"] | "other";
 }
 
@@ -124,6 +127,7 @@ function recordTransport(
         operation.data = toHex(bytes);
         return bytes;
       }),
+    cancelRead: () => transport.cancelRead(),
     write: (data) =>
       perform({ type: "write", data: toHex(data) }, () =>
         transport.write(data),
