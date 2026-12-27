@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PROTOTYPE: Peregrine over Web Bluetooth</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        max-width: 48rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        line-height: 1.5;
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+      }
+      button {
+        margin: 0.2rem 0.3rem 0.2rem 0;
+        padding: 0.4rem 0.8rem;
+      }
+      label {
+        display: block;
+        margin: 0.75rem 0;
+      }
+      input,
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+      }
+      #report {
+        height: 28rem;
+        font-family: ui-monospace, monospace;
+        font-size: 0.85rem;
+      }
+      #status {
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Can a web page talk to a Peregrine?</h1>
+    <p>
+      Throwaway prototype for issue #7. Use desktop Chrome, and close any other
+      app that may be connected to the dive computer, such as Shearwater Cloud.
+    </p>
+    <p id="status" role="status">Not connected</p>
+
+    <ol>
+      <li>
+        Turn on Bluetooth on the Peregrine from its menu, then choose it here.
+        <br />
+        <button id="choose">Choose Peregrine</button>
+        <button id="choose-any">Not listed? Show all devices</button>
+      </li>
+      <li>
+        Ask for the serial number. This should get a reply.
+        <br />
+        <button id="send-serial">Send first message</button>
+      </li>
+      <li>
+        Disconnect, connect again, and repeat step 2.
+        <br />
+        <button id="disconnect">Disconnect</button>
+        <button id="reconnect">Reconnect without choosing again</button>
+      </li>
+      <li>
+        End the session the way libdivecomputer does. It expects no reply, and
+        the Peregrine may leave Bluetooth mode. Then try to reconnect once more.
+        <br />
+        <button id="send-close">Send second message</button>
+      </li>
+      <li>
+        Describe what happened.
+        <label>
+          Was pairing needed? Did Windows, macOS or the Peregrine ask anything?
+          <input id="pairing" />
+        </label>
+        <label>
+          How did you have to prepare the Peregrine?
+          <input id="preparation" />
+        </label>
+        <label>
+          Did reconnecting work, after step 3 and after step 4?
+          <input id="reconnecting" />
+        </label>
+      </li>
+      <li>
+        Copy the report into a comment on issue #7.
+        <br />
+        <button id="copy">Copy report</button>
+      </li>
+    </ol>
+
+    <label>
+      Report
+      <textarea id="report" readonly></textarea>
+    </label>
+
+    <details>
+      <summary>Connected, but no usable service found?</summary>
+      <p>
+        Chrome only shows a page the services it asked for. Open
+        <code>chrome://bluetooth-internals/#devices</code>, inspect the
+        Peregrine, copy its service UUID here and choose the device again.
+      </p>
+      <label>
+        Extra service UUID
+        <input id="extra-service" />
+      </label>
+    </details>
+
+    <script type="module">
+      // --- Protocol: no page access here ---
+
+      // Not in libdivecomputer. Taken from Subsurface's core/qt-ble.cpp and
+      // unconfirmed until this page has run against a real Peregrine.
+      const SHEARWATER_SERVICE = "fe25c237-0ece-443c-b0aa-e02033e7029d";
+
+      const SERIAL_REQUEST = fromHex("0100ff010400228010c0");
+      const CLOSE_REQUEST = fromHex("0100ff0105002e902000c0");
+
+      const PACKET_HEADER_SIZE = 2;
+      const FRAME_END = 0xc0;
+      const REPLY_TIMEOUT_MS = 3000;
+
+      // Reply to "read 0x8010", followed by the serial as 8 ASCII hex digits.
+      const SERIAL_REPLY = [0x62, 0x80, 0x10];
+      const SERIAL_SIZE = 8;
+
+      function fromHex(hex) {
+        return Uint8Array.from(hex.match(/../g), (byte) => parseInt(byte, 16));
+      }
+
+      function toHex(bytes) {
+        return Array.from(bytes, (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join("");
+      }
+
+      // Replaces the serial with ASCII zeros, so the reply stays valid test
+      // data. The serial may be split over packets, so look at all of them.
+      function redactSerial(packets) {
+        const copies = packets.map((packet) => packet.slice());
+        const payload = copies.flatMap((packet) =>
+          Array.from(packet.keys())
+            .slice(PACKET_HEADER_SIZE)
+            .map((index) => ({ packet, index })),
+        );
+        const start = payload.findIndex((_, i) =>
+          SERIAL_REPLY.every((byte, j) => {
+            const at = payload[i + j];
+            return at !== undefined && at.packet[at.index] === byte;
+          }),
+        );
+        if (start >= 0) {
+          const from = start + SERIAL_REPLY.length;
+          for (const { packet, index } of payload.slice(
+            from,
+            from + SERIAL_SIZE,
+          )) {
+            packet[index] = 0x30;
+          }
+        }
+        return { packets: copies, found: start >= 0 };
+      }
+
+      // --- Page ---
+
+      const $ = (id) => document.getElementById(id);
+      const startedAt = performance.now();
+      const log = [];
+      let device;
+      let writer;
+      let busy = false;
+      let onPacket = () => {};
+
+      function note(text) {
+        log.push({ at: performance.now(), text });
+        render();
+      }
+
+      function notePacket(direction, bytes) {
+        log.push({ at: performance.now(), direction, bytes });
+        render();
+      }
+
+      function formatLog() {
+        // Group the packets received between two writes, so that notes in
+        // between can't hide a split serial.
+        const groups = [[]];
+        for (const entry of log) {
+          if (entry.direction === "sent") groups.push([]);
+          if (entry.direction === "received") groups.at(-1).push(entry);
+        }
+        const redacted = new Map();
+        let unrecognised = false;
+        for (const group of groups.filter(({ length }) => length > 0)) {
+          const result = redactSerial(group.map(({ bytes }) => bytes));
+          unrecognised ||= !result.found;
+          group.forEach((entry, i) => redacted.set(entry, result.packets[i]));
+        }
+        const text = log
+          .map((entry) => {
+            const time = ((entry.at - startedAt) / 1000).toFixed(3).padStart(8);
+            const bytes = redacted.get(entry) ?? entry.bytes;
+            return bytes
+              ? `${time}  ${entry.direction.padEnd(8)} ${toHex(bytes)}`
+              : `${time}  ${entry.text}`;
+          })
+          .join("\n");
+        return { text, unrecognised };
+      }
+
+      function render() {
+        const connected = device?.gatt.connected ?? false;
+        $("status").textContent = busy
+          ? "Working…"
+          : connected
+            ? `Connected to ${device.name ?? "unnamed device"}`
+            : "Not connected";
+        $("choose").disabled = busy || connected;
+        $("choose-any").disabled = busy || connected;
+        $("reconnect").disabled = busy || connected || !device;
+        // Stays enabled while busy, so a hanging connect can be abandoned.
+        $("disconnect").disabled = !device || (!connected && !busy);
+        $("send-serial").disabled = busy || !connected || !writer;
+        $("send-close").disabled = busy || !connected || !writer;
+
+        const { text, unrecognised } = formatLog();
+        $("report").value = [
+          "## Peregrine over Web Bluetooth",
+          "",
+          `- Browser: ${navigator.userAgent}`,
+          `- Pairing: ${$("pairing").value || "(not filled in)"}`,
+          `- Preparation: ${$("preparation").value || "(not filled in)"}`,
+          `- Reconnecting: ${$("reconnecting").value || "(not filled in)"}`,
+          "- The serial number is replaced with ASCII zeros (`30`) in the replies.",
+          ...(unrecognised
+            ? [
+                "- **WARNING: some received packets had no recognisable serial number, so nothing was removed from them. Check them before posting.**",
+              ]
+            : []),
+          "",
+          "Times are in seconds. Each `received` line is one Bluetooth notification.",
+          "",
+          "```text",
+          text,
+          "```",
+        ].join("\n");
+      }
+
+      async function run(label, action) {
+        busy = true;
+        note(label);
+        try {
+          await action();
+        } catch (error) {
+          note(`FAILED: ${error.name}: ${error.message}`);
+        } finally {
+          busy = false;
+          render();
+        }
+      }
+
+      async function choose(any) {
+        const extra = $("extra-service").value.trim().toLowerCase();
+        const optionalServices = [SHEARWATER_SERVICE, ...(extra && [extra])];
+        const chosen = await navigator.bluetooth.requestDevice(
+          any
+            ? { acceptAllDevices: true, optionalServices }
+            : {
+                filters: [
+                  { namePrefix: "Peregrine" },
+                  { services: [SHEARWATER_SERVICE] },
+                ],
+                optionalServices,
+              },
+        );
+        device = chosen;
+        device.ongattserverdisconnected = () => {
+          writer = undefined;
+          note("Disconnected");
+        };
+        note(`Chosen: ${device.name ?? "unnamed device"}`);
+        await connect();
+      }
+
+      async function connect() {
+        writer = undefined;
+        const server = await device.gatt.connect();
+        note("Connected");
+
+        const services = await server.getPrimaryServices();
+        const candidates = [];
+        for (const service of services) {
+          note(`Service ${service.uuid}`);
+          const characteristics = await service.getCharacteristics();
+          for (const characteristic of characteristics) {
+            note(
+              `  Characteristic ${characteristic.uuid} (${describe(characteristic)})`,
+            );
+          }
+          const write = characteristics.find(
+            ({ properties: p }) => p.writeWithoutResponse || p.write,
+          );
+          const notify = characteristics.find(
+            ({ properties: p }) => p.notify || p.indicate,
+          );
+          if (write && notify) candidates.push({ service, write, notify });
+        }
+
+        const chosen =
+          candidates.find(
+            ({ service }) => service.uuid === SHEARWATER_SERVICE,
+          ) ?? candidates[0];
+        if (!chosen) {
+          throw new Error("No service with write and notify characteristics");
+        }
+        chosen.notify.oncharacteristicvaluechanged = ({ target }) => {
+          const { buffer, byteOffset, byteLength } = target.value;
+          const bytes = new Uint8Array(buffer, byteOffset, byteLength).slice();
+          notePacket("received", bytes);
+          onPacket(bytes);
+        };
+        await chosen.notify.startNotifications();
+        writer = chosen.write;
+        note(`Notifications on, using service ${chosen.service.uuid}`);
+      }
+
+      function describe({ properties }) {
+        return ["read", "write", "writeWithoutResponse", "notify", "indicate"]
+          .filter((name) => properties[name])
+          .join(", ");
+      }
+
+      async function send(message) {
+        notePacket("sent", message);
+        if (writer.properties.writeWithoutResponse) {
+          await writer.writeValueWithoutResponse(message);
+          note("Written without response");
+        } else {
+          await writer.writeValueWithResponse(message);
+          note("Written with response");
+        }
+      }
+
+      async function sendAndWait(message) {
+        let timer;
+        const reply = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(false), REPLY_TIMEOUT_MS);
+          onPacket = (bytes) => {
+            if (bytes.at(-1) === FRAME_END) resolve(true);
+          };
+        });
+        try {
+          await send(message);
+          note(
+            (await reply)
+              ? "Reply complete"
+              : `No complete reply within ${REPLY_TIMEOUT_MS} ms`,
+          );
+        } finally {
+          clearTimeout(timer);
+          onPacket = () => {};
+        }
+      }
+
+      $("choose").onclick = () => run("Choosing", () => choose(false));
+      $("choose-any").onclick = () =>
+        run("Choosing from all devices", () => choose(true));
+      $("reconnect").onclick = () => run("Reconnecting", connect);
+      $("disconnect").onclick = () => {
+        note("Disconnecting");
+        device.gatt.disconnect();
+      };
+      $("send-serial").onclick = () =>
+        run("First message: read serial number", () =>
+          sendAndWait(SERIAL_REQUEST),
+        );
+      $("send-close").onclick = () =>
+        run("Second message: end session (no reply expected)", () =>
+          sendAndWait(CLOSE_REQUEST),
+        );
+      $("copy").onclick = async () => {
+        await navigator.clipboard.writeText($("report").value);
+        $("copy").textContent = "Copied";
+        setTimeout(() => ($("copy").textContent = "Copy report"), 1500);
+      };
+      for (const id of ["pairing", "preparation", "reconnecting"]) {
+        $(id).oninput = render;
+      }
+
+      if (navigator.bluetooth) {
+        const available = await navigator.bluetooth.getAvailability();
+        note(`Web Bluetooth present, adapter available: ${available}`);
+      } else {
+        note("FAILED: this browser has no Web Bluetooth. Use desktop Chrome.");
+      }
+      render();
+      if (!navigator.bluetooth) {
+        $("choose").disabled = $("choose-any").disabled = true;
+      }
+    </script>
+  </body>
+</html>
