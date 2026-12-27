@@ -51,7 +51,6 @@ export interface LibdivecomputerModule {
   _dc_descriptor_get_type(descriptor: Pointer): number;
   /** Returns the number of the model, which is only unique within its family. */
   _dc_descriptor_get_model(descriptor: Pointer): number;
-  _dcw_download(descriptor: Pointer, transport: number): Promise<number>;
   _dcw_libdivecomputer_commit(): Pointer;
   _dcw_parse(descriptor: Pointer, data: Pointer, size: number): number;
   _malloc(size: number): Pointer;
@@ -60,6 +59,17 @@ export interface LibdivecomputerModule {
   /** Replaced whenever the memory grows, so it must not be kept. */
   HEAPU8: Uint8Array<ArrayBuffer>;
   UTF8ToString(string: Pointer): string;
+  /**
+   * Calls a function that can suspend. Only this returns a promise in every
+   * build, because the exports themselves do not when Asyncify suspends them.
+   */
+  ccall(
+    name: "dcw_download",
+    returnType: "number",
+    argTypes: ["number", "number"],
+    args: [descriptor: Pointer, transport: number],
+    options: { async: true },
+  ): Promise<number>;
   getValue(address: Pointer, type: "*"): Pointer;
   setValue(address: Pointer, value: number, type: "i32"): void;
   stackAlloc(bytes: number): Pointer;

@@ -105,7 +105,7 @@ async function* deliverDives(
   // device picker shortly after a user action.
   const chosen = await choose();
   const runDownload = await bridge.prepare(model);
-  const parse = await prepareParser(model);
+  const parse = await prepareParser(model, bridge.loadLibdivecomputer);
   signal?.throwIfAborted();
   const transport = await chosen.connect();
   const cancelRead = () => transport.cancelRead();

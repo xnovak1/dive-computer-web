@@ -1,7 +1,8 @@
+import { asyncifyBridge } from "../src/bridges/asyncify.js";
+import type { Bridge } from "../src/bridges/bridge.js";
 import { jspiBridge } from "../src/bridges/jspi.js";
 import { downloadThrough } from "../src/download.js";
 import {
-  downloadDives,
   listModels,
   type DiveComputerDetails,
   type DownloadOptions,
@@ -19,6 +20,11 @@ const TRANSPORT_NAMES: Record<Transport, string> = {
   usb: "USB",
 };
 
+const BRIDGES: Record<string, Bridge> = {
+  JSPI: jspiBridge,
+  Asyncify: asyncifyBridge,
+};
+
 const status = document.querySelector("#status")!;
 const rows = document.querySelector("#models")!;
 const downloadStatus = document.querySelector("#download-status")!;
@@ -30,10 +36,12 @@ const cancelButton = document.querySelector<HTMLButtonElement>("#cancel")!;
 const diveList = document.querySelector("#dives")!;
 const recordOption = document.querySelector<HTMLInputElement>("#record")!;
 const maxDivesInput = document.querySelector<HTMLInputElement>("#max-dives")!;
+const bridgeSelect = document.querySelector<HTMLSelectElement>("#bridge")!;
 const recordingSection = document.querySelector<HTMLElement>("#recording")!;
 const recordingLink =
   document.querySelector<HTMLAnchorElement>("#save-recording")!;
 
+bridgeSelect.append(...Object.keys(BRIDGES).map((name) => new Option(name)));
 recordOption.onchange = () => setControlsDisabled(false);
 // Browsers can restore the checkbox when the page is reloaded.
 setControlsDisabled(false);
@@ -98,9 +106,10 @@ async function download(model: Model): Promise<void> {
       (diveComputerText.textContent = describeDiveComputer(details)),
   };
   try {
+    const bridge = BRIDGES[bridgeSelect.value]!;
     const dives = recordOption.checked
-      ? downloadAndRecord(model, options)
-      : downloadDives(model, options);
+      ? downloadAndRecord(bridge, model, options)
+      : downloadThrough(bridge, () => chooseBluetooth(model), model, options);
     for await (const dive of dives) {
       diveList.append(createDiveItem(dive));
       downloadStatus.textContent = `Downloading… ${++count} dives so far`;
@@ -132,8 +141,12 @@ function describeDiveComputer(details: DiveComputerDetails): string {
     .join(", ");
 }
 
-/** Downloads like downloadDives, and offers the recording at the end. */
-function downloadAndRecord(model: Model, options: DownloadOptions) {
+/** Downloads the dives, and offers the recording at the end. */
+function downloadAndRecord(
+  bridge: Bridge,
+  model: Model,
+  options: DownloadOptions,
+) {
   const maxDives = maxDivesInput.value
     ? maxDivesInput.valueAsNumber
     : undefined;
@@ -143,7 +156,7 @@ function downloadAndRecord(model: Model, options: DownloadOptions) {
     offerRecording,
     maxDives,
   );
-  return downloadThrough(jspiBridge, choose, model, {
+  return downloadThrough(bridge, choose, model, {
     ...options,
     maxDives,
   });
@@ -169,6 +182,7 @@ function offerRecording(recording: Recording): void {
 }
 
 function setControlsDisabled(disabled: boolean): void {
+  bridgeSelect.disabled = disabled;
   recordOption.disabled = disabled;
   maxDivesInput.disabled = disabled || !recordOption.checked;
   for (const button of rows.querySelectorAll("button")) {

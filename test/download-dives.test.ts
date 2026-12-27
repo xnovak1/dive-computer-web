@@ -7,6 +7,7 @@ import {
   type DiveComputerDetails,
 } from "../src/index.js";
 import { FakeBluetooth, fromHex } from "./fakes/bluetooth.js";
+import { removeJspi } from "./fakes/browser.js";
 import {
   CLOSING_MESSAGE,
   createDive,
@@ -280,14 +281,7 @@ test("gives the dive computer time to act on the closing message", async () => {
 test("fails clearly in a browser without JSPI, before opening the device picker", async () => {
   const { bluetooth } = new FakePeregrine([]);
   bluetooth.install();
-  const suspending = Object.getOwnPropertyDescriptor(
-    WebAssembly,
-    "Suspending",
-  )!;
-  Reflect.deleteProperty(WebAssembly, "Suspending");
-  onTestFinished(() => {
-    Object.defineProperty(WebAssembly, "Suspending", suspending);
-  });
+  removeJspi();
 
   await expect(collect(downloadDives(PEREGRINE))).rejects.toThrow(
     "This browser does not support",

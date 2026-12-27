@@ -1,14 +1,17 @@
 // Forwards the functions that the C files in this folder import to the `imports`
 // object that is passed to the module. Its types are DownloadImports and
 // ParserImports in src/wasm/libdivecomputer.d.ts.
+//
+// The WebAssembly code waits for the promise that an `__async: "auto"` function
+// returns, with JSPI as well as with Asyncify.
 addToLibrary({
   dcw_set_timeout: (timeout) => Module["imports"].setTimeout(timeout),
-  dcw_read__async: true,
+  dcw_read__async: "auto",
   dcw_read: (data, size, actualOut) =>
     Module["imports"].read(data, size, actualOut),
-  dcw_write__async: true,
+  dcw_write__async: "auto",
   dcw_write: (data, size) => Module["imports"].write(data, size),
-  dcw_sleep__async: true,
+  dcw_sleep__async: "auto",
   dcw_sleep: (milliseconds) => Module["imports"].sleep(milliseconds),
   dcw_purge: (direction) => Module["imports"].purge(direction),
   dcw_on_dive: (data, size, id, idSize) =>

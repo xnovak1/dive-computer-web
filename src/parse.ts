@@ -2,6 +2,7 @@ import {
   checkStatus,
   findDescriptor,
   loadLibdivecomputer,
+  type LoadLibdivecomputer,
 } from "./libdivecomputer.js";
 import type { Model } from "./models.js";
 
@@ -180,16 +181,19 @@ export async function parseDive(
   model: Model,
   rawData: Uint8Array,
 ): Promise<ParsedDive> {
-  const parse = await prepareParser(model);
+  const parse = await prepareParser(model, loadLibdivecomputer);
   return parse(rawData);
 }
 
 /** Loads everything that is needed to parse any number of dives from the model. */
-export async function prepareParser(model: Model): Promise<ParseRawData> {
+export async function prepareParser(
+  model: Model,
+  load: LoadLibdivecomputer,
+): Promise<ParseRawData> {
   // Replaced for each dive, before libdivecomputer runs.
   let dive!: ParsedDive;
 
-  const lib = await loadLibdivecomputer({
+  const lib = await load({
     onStartTime(time, timezone) {
       dive.startTime = time;
       if (timezone !== DC_TIMEZONE_NONE) dive.startTime.utcOffset = timezone;
