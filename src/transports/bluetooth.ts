@@ -141,7 +141,10 @@ class BluetoothTransport implements OpenTransport {
     this.#server.disconnect();
   }
 
-  /** Waits until a packet arrives, the connection is lost or time runs out. */
+  /**
+   * Waits until a packet arrives, the connection is lost or time runs out.
+   * Rejects if the read is cancelled.
+   */
   #waitForChange(): Promise<void> {
     return new Promise((resolve, reject) => {
       const timer =

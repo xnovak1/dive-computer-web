@@ -48,8 +48,8 @@ export interface DownloadOptions {
   onDiveComputer?(details: DiveComputerDetails): void;
 }
 
-/** The options of a download that does not have to be a complete one. */
-export interface RunOptions extends DownloadOptions {
+/** Adds the limit that keeps a recording short. Applications cannot set it. */
+export interface LimitedDownloadOptions extends DownloadOptions {
   /** Stops the download as soon as it has this many of the newest dives. */
   maxDives?: number | undefined;
 }
@@ -78,7 +78,7 @@ export async function* downloadThrough(
   bridge: Bridge,
   choose: ChooseDiveComputer,
   model: Model,
-  options: RunOptions = {},
+  options: LimitedDownloadOptions = {},
 ): AsyncGenerator<Dive, void, undefined> {
   const { signal } = options;
   signal?.throwIfAborted();
@@ -97,7 +97,7 @@ async function* deliverDives(
   bridge: Bridge,
   choose: ChooseDiveComputer,
   model: Model,
-  options: RunOptions,
+  options: LimitedDownloadOptions,
 ): AsyncGenerator<Dive, void, undefined> {
   const { signal, maxDives = Infinity } = options;
   bridge.assertSupported();

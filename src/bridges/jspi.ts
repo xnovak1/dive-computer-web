@@ -82,8 +82,8 @@ async function prepare(model: Model): Promise<RunDownload> {
         rawData: copyBytes(lib, data, size),
       }),
     onProgress: (fraction) => request.onProgress(fraction),
-    onDiveComputer: (...numbers) =>
-      request.onDiveComputer(readDetails(...numbers)),
+    onDiveComputer: (modelNumber, firmware, serialNumber) =>
+      request.onDiveComputer(readDetails(modelNumber, firmware, serialNumber)),
     isCancelled: () => request.isCancelled(),
   });
 

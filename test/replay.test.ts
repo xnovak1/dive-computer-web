@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 
-import { downloadThrough, type RunOptions } from "../src/download.js";
+import {
+  downloadThrough,
+  type LimitedDownloadOptions,
+} from "../src/download.js";
 import type { Dive, DiveComputerDetails } from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
 import { replay } from "../src/replay.js";
@@ -15,13 +18,19 @@ import {
 } from "./fakes/peregrine.js";
 
 describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
-  function recordDownload(peregrine: FakePeregrine, options?: RunOptions) {
+  function recordDownload(
+    peregrine: FakePeregrine,
+    options?: LimitedDownloadOptions,
+  ) {
     peregrine.bluetooth.install();
     return recordFrom(() => chooseBluetooth(PEREGRINE), options);
   }
 
   /** Records a download, and returns the recording as read back from a file. */
-  async function recordFrom(choose: ChooseDiveComputer, options?: RunOptions) {
+  async function recordFrom(
+    choose: ChooseDiveComputer,
+    options?: LimitedDownloadOptions,
+  ) {
     let file = "";
     const recorded = record(
       PEREGRINE,
@@ -35,13 +44,29 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     return { ...outcome, recording: JSON.parse(file) as Recording };
   }
 
-  function replayDownload(recording: Recording, options?: RunOptions) {
+  function replayDownload(
+    recording: Recording,
+    options?: LimitedDownloadOptions,
+  ) {
     const { model, maxDives } = recording;
     return run(
       downloadThrough(bridge, replay(recording), model, {
         maxDives,
         ...options,
       }),
+    );
+  }
+
+  /** Records the replay too, because a cancel hides how the replay differs. */
+  async function expectSameReplay(
+    original: Awaited<ReturnType<typeof recordFrom>>,
+    options: LimitedDownloadOptions,
+  ) {
+    const replayed = await recordFrom(replay(original.recording), options);
+    expect(replayed.dives).toEqual(original.dives);
+    expect(replayed.error).toMatchObject({ name: "AbortError" });
+    expect(withoutTimes(replayed.recording)).toEqual(
+      withoutTimes(original.recording),
     );
   }
 
@@ -198,16 +223,11 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   test("a cancel between reads ends the session and keeps the dives that arrived", async () => {
     const newest = createDive("6a000002", 1000);
     const peregrine = new FakePeregrine([newest, createDive("69000001", 9000)]);
-    /** Cancels when the first part of the second dive has arrived. */
-    const cancelling = () => {
-      const controller = new AbortController();
-      return {
-        signal: controller.signal,
-        onProgress: (fraction: number) => {
-          if (fraction > 2 / 3) controller.abort();
-        },
-      };
-    };
+    // When the first part of the second dive has arrived.
+    const cancelling = () =>
+      cancelOnProgress((fraction, cancel) => {
+        if (fraction > 2 / 3) cancel();
+      });
     const original = await recordDownload(peregrine, cancelling());
 
     expect(original.dives).toEqual([{ id: "6a000002", rawData: newest }]);
@@ -218,28 +238,18 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       { type: "close" },
     ]);
     expect(peregrine.leftBluetoothMode).toBe(true);
-    const replayed = await recordFrom(replay(original.recording), cancelling());
-    expect(replayed.dives).toEqual(original.dives);
-    expect(replayed.error).toMatchObject({ name: "AbortError" });
-    expect(withoutTimes(replayed.recording)).toEqual(
-      withoutTimes(original.recording),
-    );
+    await expectSameReplay(original, cancelling());
   });
 
   test("a cancel interrupts a waiting read, and is recorded and replayed", async () => {
     const newest = createDive("6a000002", 1000);
     const peregrine = new FakePeregrine([newest, createDive("69000001", 300)]);
     peregrine.fallSilentAtSecondDive();
-    /** Cancels a while after the request for the second dive. */
-    const cancelling = () => {
-      const controller = new AbortController();
-      return {
-        signal: controller.signal,
-        onProgress: (fraction: number) => {
-          if (fraction === 2 / 3) setTimeout(() => controller.abort(), 100);
-        },
-      };
-    };
+    // A while after the request for the second dive.
+    const cancelling = () =>
+      cancelOnProgress((fraction, cancel) => {
+        if (fraction === 2 / 3) setTimeout(cancel, 100);
+      });
     const original = await recordDownload(peregrine, cancelling());
 
     expect(original.dives).toEqual([{ id: "6a000002", rawData: newest }]);
@@ -253,12 +263,45 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       { type: "close" },
     ]);
     expect(peregrine.leftBluetoothMode).toBe(true);
-    const replayed = await recordFrom(replay(original.recording), cancelling());
-    expect(replayed.dives).toEqual(original.dives);
-    expect(replayed.error).toMatchObject({ name: "AbortError" });
-    expect(withoutTimes(replayed.recording)).toEqual(
-      withoutTimes(original.recording),
-    );
+    await expectSameReplay(original, cancelling());
+  });
+
+  test("a cancel during a write does not wait for the reply", async () => {
+    const peregrine = new FakePeregrine([]);
+    const controller = new AbortController();
+    peregrine.beforeReply = () => {
+      controller.abort();
+      return false;
+    };
+    const { recording, error } = await recordDownload(peregrine, {
+      signal: controller.signal,
+    });
+
+    expect(error).toMatchObject({ name: "AbortError" });
+    expect(recording.operations).toMatchObject([
+      { type: "write", data: "0100ff010400228010c0" },
+      { type: "write", data: CLOSING_MESSAGE },
+      { type: "close" },
+    ]);
+  });
+
+  test("a new download works after a cancel", async () => {
+    const peregrine = new FakePeregrine([
+      createDive("6a000002", 300),
+      createDive("69000001", 300),
+    ]);
+    peregrine.fallSilentAtSecondDive();
+    const cancelled = await recordDownload(peregrine, {
+      signal: AbortSignal.timeout(1000),
+    });
+    expect(cancelled.error).toMatchObject({ name: "TimeoutError" });
+    expect(cancelled.dives).toHaveLength(1);
+
+    const { dives, error } = await recordDownload(peregrine);
+
+    expect(error).toBeUndefined();
+    expect(dives.map(({ id }) => id)).toEqual(["6a000002", "69000001"]);
+    expect(peregrine.leftBluetoothMode).toBe(true);
   });
 
   test("a replay at the original timing can be cancelled while it waits", async () => {
@@ -427,6 +470,17 @@ function mismatch(recorded: string, got: string) {
     message: expect.stringMatching(
       `recorded ${recorded}, but got ${got}$`,
     ) as string,
+  };
+}
+
+/** Returns the options of a download that is cancelled at some progress. */
+function cancelOnProgress(
+  onProgress: (fraction: number, cancel: () => void) => void,
+): LimitedDownloadOptions {
+  const controller = new AbortController();
+  return {
+    signal: controller.signal,
+    onProgress: (fraction) => onProgress(fraction, () => controller.abort()),
   };
 }
 

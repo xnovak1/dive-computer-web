@@ -22,7 +22,7 @@ export class ReplayMismatchError extends Error {
 /**
  * Lets a recording stand in for the dive computer. The download fails with a
  * `ReplayMismatchError` as soon as it differs from the recording. As with every
- * failure, an application that leaves the loop early does not see it.
+ * failure, an application that cancels or leaves the loop early does not see it.
  */
 export function replay(
   recording: Recording,

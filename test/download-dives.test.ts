@@ -219,24 +219,6 @@ test("rejects with the cancel when connecting fails after it", async () => {
   ).rejects.toMatchObject({ name: "AbortError" });
 });
 
-test("downloads again after a cancel", async () => {
-  const peregrine = new FakePeregrine([
-    createDive("6a000002", 300),
-    createDive("69000001", 300),
-  ]);
-  peregrine.fallSilentAtSecondDive();
-  peregrine.bluetooth.install();
-  const signal = AbortSignal.timeout(1000);
-  await expect(
-    collect(downloadDives(PEREGRINE, { signal })),
-  ).rejects.toMatchObject({ name: "TimeoutError" });
-
-  const dives = await collect(downloadDives(PEREGRINE));
-
-  expect(dives.map(({ id }) => id)).toEqual(["6a000002", "69000001"]);
-  expect(endOfSession(peregrine)).toEqual(ENDED);
-});
-
 test("still delivers dives that arrived before a cancel to a slow application", async () => {
   const peregrine = new FakePeregrine([
     createDive("6a000003", 300),

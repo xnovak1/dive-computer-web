@@ -39,9 +39,16 @@ stream_get_available (void *userdata, size_t *value)
 	return DC_STATUS_UNSUPPORTED;
 }
 
+/*
+ * libdivecomputer checks for a cancel before it sends a message, but not before
+ * it waits for the reply. The reads that end the session go on after a cancel.
+ */
 static dc_status_t
 stream_read (void *userdata, void *data, size_t size, size_t *actual)
 {
+	const int *closing = userdata;
+	if (!*closing && dcw_is_cancelled ())
+		return DC_STATUS_CANCELLED;
 	return dcw_read (data, size, actual);
 }
 
@@ -123,8 +130,9 @@ dcw_libdivecomputer_commit (void)
 EMSCRIPTEN_KEEPALIVE dc_status_t
 dcw_download (dc_descriptor_t *descriptor, dc_transport_t transport)
 {
+	int closing = 0;
 	dc_iostream_t *iostream = NULL;
-	dc_status_t status = dc_custom_open (&iostream, NULL, transport, &stream_callbacks, NULL);
+	dc_status_t status = dc_custom_open (&iostream, NULL, transport, &stream_callbacks, &closing);
 	if (status != DC_STATUS_SUCCESS)
 		return status;
 
@@ -137,6 +145,7 @@ dcw_download (dc_descriptor_t *descriptor, dc_transport_t transport)
 		/* Ends the session, also after an error: without it the Peregrine keeps
 		 * waiting and cannot be connected again. Every dive has been handled by
 		 * now, so a failure here does not matter. */
+		closing = 1;
 		dc_device_close (device);
 	}
 

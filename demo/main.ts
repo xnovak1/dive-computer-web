@@ -123,7 +123,7 @@ function describeDiveComputer(details: DiveComputerDetails): string {
   const { model, serialNumber, firmware } = details;
   return [
     model ? `${model.vendor} ${model.product}` : "Unknown model",
-    // The way Shearwater writes it, whose models are the only ones that work yet.
+    // The way Shearwater sends it. No other models can be attempted yet.
     serialNumber !== undefined &&
       `serial number ${serialNumber.toString(16).toUpperCase().padStart(8, "0")}`,
     firmware !== undefined && `firmware ${firmware}`,
@@ -149,7 +149,10 @@ function downloadAndRecord(model: Model, options: DownloadOptions) {
   });
 }
 
-/** Also called after a failed download, whose recording is just as useful. */
+/**
+ * Also called after a failed or cancelled download, whose recording is just as
+ * useful.
+ */
 function offerRecording(recording: Recording): void {
   const { vendor, product } = recording.model;
   const day = recording.date.slice(0, 10);
