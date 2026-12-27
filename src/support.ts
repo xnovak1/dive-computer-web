@@ -20,13 +20,15 @@ export interface TransportSupport {
   librarySupport: "full" | "experimental" | "none";
 }
 
+/** The properties of `navigator` that hold the device APIs. */
+export type DeviceApi = "bluetooth" | "serial" | "hid" | "usb";
+
 interface TransportDetails {
-  /** The property of `navigator` that holds the device API. */
-  deviceApi: string;
+  deviceApi: DeviceApi;
   librarySupport: TransportSupport["librarySupport"];
 }
 
-const TRANSPORTS: Readonly<Record<Transport, TransportDetails>> = {
+const TRANSPORT_DETAILS: Readonly<Record<Transport, TransportDetails>> = {
   ble: { deviceApi: "bluetooth", librarySupport: "full" },
   serial: { deviceApi: "serial", librarySupport: "none" },
   usbhid: { deviceApi: "hid", librarySupport: "none" },
@@ -40,10 +42,10 @@ const TRANSPORTS: Readonly<Record<Transport, TransportDetails>> = {
  */
 export function listTransports(): TransportSupport[] {
   assertBrowserSupport();
-  return (Object.keys(TRANSPORTS) as Transport[]).map((transport) => ({
+  return (Object.keys(TRANSPORT_DETAILS) as Transport[]).map((transport) => ({
     transport,
     browserSupport: hasDeviceApi(transport),
-    librarySupport: TRANSPORTS[transport].librarySupport,
+    librarySupport: TRANSPORT_DETAILS[transport].librarySupport,
   }));
 }
 
@@ -67,11 +69,13 @@ export function findObstacle(model: Model): Obstacle | undefined {
 
 /** Whether this library can connect to the model over the transport, in any browser. */
 function canConnect(model: Model, transport: Transport): boolean {
-  if (TRANSPORTS[transport].librarySupport === "none") return false;
+  if (TRANSPORT_DETAILS[transport].librarySupport === "none") return false;
   return transport !== "ble" || findBluetoothService(model) !== undefined;
 }
 
 /** Whether the current browser has the device API that the transport needs. */
 export function hasDeviceApi(transport: Transport): boolean {
-  return Boolean(Reflect.get(navigator, TRANSPORTS[transport].deviceApi));
+  return Boolean(
+    Reflect.get(navigator, TRANSPORT_DETAILS[transport].deviceApi),
+  );
 }

@@ -22,6 +22,10 @@ _Avoid_: Supported model
 A **Model** the library can attempt to download from, but for which no **Recording** exists.
 _Avoid_: Unsupported model
 
+**Obstacle**:
+Why no **Download** from a **Model** can work in the current browser: either the browser or this library cannot connect to it.
+_Avoid_: Problem, limitation
+
 ### Communication
 
 **Transport**:

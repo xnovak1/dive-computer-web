@@ -19,7 +19,7 @@ export interface Model {
   product: string;
   /**
    * The transports this model can use. Empty when the model only communicates
-   * in a way that this library does not offer, such as infrared.
+   * in another way, such as infrared.
    */
   transports: Transport[];
 }
@@ -28,8 +28,8 @@ export interface Model {
 export interface ListedModel extends Model {
   /**
    * Whether a recording of a real download exists for the model, which the tests
-   * of this library replay. All other models are untested, so a download from
-   * them may fail.
+   * of this library replay. Any other model that a download can be attempted from
+   * is untested, so the download may fail.
    */
   verified: boolean;
   /**

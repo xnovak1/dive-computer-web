@@ -1,7 +1,11 @@
 import { expect, test } from "vitest";
 
 import { listTransports } from "../src/index.js";
-import { offerDeviceApis, removeJspi } from "./fakes/browser.js";
+import {
+  ALL_DEVICE_APIS,
+  offerDeviceApis,
+  removeJspi,
+} from "./fakes/browser.js";
 
 function supportedByBrowser() {
   return listTransports()
@@ -10,7 +14,7 @@ function supportedByBrowser() {
 }
 
 test("reports every transport in a browser with all device APIs", () => {
-  offerDeviceApis("bluetooth", "serial", "hid", "usb");
+  offerDeviceApis(...ALL_DEVICE_APIS);
 
   expect(supportedByBrowser()).toEqual(["ble", "serial", "usbhid", "usb"]);
 });
@@ -45,7 +49,7 @@ test("tells how far the library supports each transport", () => {
 });
 
 test("fails clearly in a browser without JSPI, even with all device APIs", () => {
-  offerDeviceApis("bluetooth", "serial", "hid", "usb");
+  offerDeviceApis(...ALL_DEVICE_APIS);
   removeJspi();
 
   expect(() => listTransports()).toThrow(

@@ -25,7 +25,7 @@ const TRANSPORT_NAMES: Record<Transport, string> = {
 };
 
 const LIBRARY_SUPPORT: Record<TransportSupport["librarySupport"], string> = {
-  full: "Supported",
+  full: "Supported for some models",
   experimental: "Experimental, never tested with a real dive computer",
   none: "Not supported yet",
 };
@@ -81,7 +81,7 @@ function createRow(model: ListedModel): HTMLTableRowElement {
     model.vendor,
     model.product,
     transports.join(", ") || "None available",
-    model.verified ? "Verified" : "Untested",
+    describeStatus(model),
   ]);
   const downloadCell = row.insertCell();
   if (model.obstacle) {
@@ -96,10 +96,16 @@ function createRow(model: ListedModel): HTMLTableRowElement {
   return row;
 }
 
+/** Models that cannot be attempted in any browser are not called untested. */
+function describeStatus({ verified, obstacle }: ListedModel): string {
+  if (verified) return "Verified";
+  return obstacle === "unsupportedTransport" ? "" : "Untested";
+}
+
 /** Says why the model cannot be used in this browser. */
 function explainObstacle({ obstacle, transports }: ListedModel): string {
   if (obstacle === "unsupportedTransport") {
-    return "Not supported by this library";
+    return "This library cannot connect to it, in any browser";
   }
   const missing = listTransports()
     .filter(

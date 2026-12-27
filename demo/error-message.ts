@@ -3,7 +3,7 @@ import { DiveComputerError, type DiveComputerErrorCode } from "../src/index.js";
 /** What went wrong and what the diver can do about it. */
 export const ERROR_MESSAGES: Record<DiveComputerErrorCode, string> = {
   unsupportedBrowser:
-    "This browser cannot connect to a dive computer. Use a recent version of Chrome on a desktop computer.",
+    "This browser lacks Web Bluetooth or JSPI, which are needed to connect to a dive computer. Use a recent version of Chrome on a desktop computer.",
   unsupportedTransport:
     "This model cannot be reached over Bluetooth yet. Choose another model.",
   noDiveComputerChosen:

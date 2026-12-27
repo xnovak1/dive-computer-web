@@ -104,7 +104,7 @@ const usable = models.filter((model) => !model.obstacle);
 ```
 
 - **`obstacle`** is the code of the [error](#errors) that a download would fail with: `unsupportedBrowser` if another browser could do it, or `unsupportedTransport` if none can. It is absent if a download can be attempted.
-- **`verified`** tells whether a recording of a real download from the model is replayed in the tests. All other models are untested, so a download from them may fail.
+- **`verified`** tells whether a recording of a real download from the model is replayed in the tests. Any other model without an `obstacle` is untested, so a download from it may fail.
 
 `listTransports` tells which transports work:
 
@@ -130,7 +130,7 @@ In a browser without JSPI nothing works, whatever its device APIs. `listModels` 
 
 ### Models
 
-So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. All other models are untested.
+So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
 
 ## Development
 

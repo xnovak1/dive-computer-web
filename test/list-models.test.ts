@@ -2,9 +2,9 @@ import { expect, test } from "vitest";
 
 import { downloadDives, listModels } from "../src/index.js";
 import {
+  ALL_DEVICE_APIS,
   offerDeviceApis,
   removeJspi,
-  type DeviceApi,
 } from "./fakes/browser.js";
 
 async function findModel(vendor: string, product: string) {
@@ -50,8 +50,6 @@ test("lists no obstacle for a model that this browser can download from", async 
   );
 });
 
-const ALL_APIS: DeviceApi[] = ["bluetooth", "serial", "hid", "usb"];
-
 test.each([
   {
     title: "a Bluetooth model in a browser without device APIs",
@@ -64,21 +62,21 @@ test.each([
     title: "a Bluetooth model in a browser with only the other device APIs",
     vendor: "Shearwater",
     product: "Peregrine",
-    apis: ["serial", "hid", "usb"] satisfies DeviceApi[],
+    apis: ["serial", "hid", "usb"] as const,
     obstacle: "unsupportedBrowser",
   },
   {
-    title: "a model whose transport the library does not offer yet",
+    title: "a model whose transport the library does not support yet",
     vendor: "Suunto",
     product: "Vyper",
-    apis: ALL_APIS,
+    apis: ALL_DEVICE_APIS,
     obstacle: "unsupportedTransport",
   },
   {
     title: "a Bluetooth model whose Bluetooth service is not known",
     vendor: "Suunto",
     product: "EON Steel",
-    apis: ALL_APIS,
+    apis: ALL_DEVICE_APIS,
     obstacle: "unsupportedTransport",
   },
   {
@@ -93,7 +91,7 @@ test.each([
     title: "a model that only communicates over infrared",
     vendor: "Uwatec",
     product: "Smart Pro",
-    apis: ALL_APIS,
+    apis: ALL_DEVICE_APIS,
     obstacle: "unsupportedTransport",
   },
 ])(
