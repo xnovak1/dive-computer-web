@@ -1,5 +1,6 @@
 // Compiles libdivecomputer to WebAssembly with the Emscripten version pinned in
-// .emscripten-version, which is installed into .emsdk on the first run.
+// .emscripten-version, which is installed into .emsdk on the first run. Git
+// worktrees share the .emsdk of the main checkout.
 //
 // The sources are compiled directly, because the autotools build fails on the
 // POSIX serial driver.
@@ -23,12 +24,12 @@ const emscriptenVersion = readFileSync(".emscripten-version", "utf8").trim();
 const sourceDir = "libdivecomputer";
 const buildDir = "build";
 const outputDir = "src/wasm";
-const installedVersionFile = ".emsdk/installed-version";
+const emsdkDir = await findEmsdkDir();
 
 if (!existsSync(`${sourceDir}/configure.ac`)) {
   await run("git", ["submodule", "update", "--init", sourceDir]);
 }
-if (readInstalledVersion() !== emscriptenVersion) {
+if (readInstalledVersion(emsdkDir) !== emscriptenVersion) {
   await installEmscripten();
 }
 
@@ -91,27 +92,42 @@ await emcc([
   `${outputDir}/libdivecomputer.js`,
 ]);
 
-function readInstalledVersion() {
-  return existsSync(installedVersionFile)
-    ? readFileSync(installedVersionFile, "utf8").trim()
-    : undefined;
+/**
+ * Returns the .emsdk of the main checkout, so that worktrees do not each download
+ * their own. A worktree that pins another version than the one installed there
+ * uses its own .emsdk, because replacing the shared one would affect the others.
+ */
+async function findEmsdkDir() {
+  const gitDir = await run("git", ["rev-parse", "--git-common-dir"], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const sharedDir = path.resolve(gitDir.trim(), "..", ".emsdk");
+  const sharedVersion = readInstalledVersion(sharedDir);
+  return sharedVersion === undefined || sharedVersion === emscriptenVersion
+    ? sharedDir
+    : path.resolve(".emsdk");
+}
+
+function readInstalledVersion(dir) {
+  const file = `${dir}/installed-version`;
+  return existsSync(file) ? readFileSync(file, "utf8").trim() : undefined;
 }
 
 async function installEmscripten() {
-  removeDir(".emsdk");
+  removeDir(emsdkDir);
   await run("git", [
     ...["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"],
     ...["--branch", emscriptenVersion],
     "https://github.com/emscripten-core/emsdk",
-    ".emsdk",
+    emsdkDir,
   ]);
   if (isWindows) {
     await installWindowsPython();
   }
-  await runEmscriptenTool(".emsdk/emsdk", ["install", emscriptenVersion]);
-  await runEmscriptenTool(".emsdk/emsdk", ["activate", emscriptenVersion]);
+  await runEmscriptenTool(`${emsdkDir}/emsdk`, ["install", emscriptenVersion]);
+  await runEmscriptenTool(`${emsdkDir}/emsdk`, ["activate", emscriptenVersion]);
   // The marker is written last, so an interrupted installation is started again.
-  writeFileSync(installedVersionFile, `${emscriptenVersion}\n`);
+  writeFileSync(`${emsdkDir}/installed-version`, `${emscriptenVersion}\n`);
 }
 
 /**
@@ -126,7 +142,7 @@ async function installWindowsPython() {
   if (!response.ok) {
     throw new Error(`Could not download ${url}: HTTP ${response.status}`);
   }
-  const archivePath = `.emsdk/${archive}`;
+  const archivePath = `${emsdkDir}/${archive}`;
   writeFileSync(archivePath, Buffer.from(await response.arrayBuffer()));
   mkdirSync(dir, { recursive: true });
   // The full path avoids Git's tar, which cannot extract zip files.
@@ -141,7 +157,7 @@ async function installWindowsPython() {
 
 function windowsPython() {
   const manifest = JSON.parse(
-    readFileSync(".emsdk/emsdk_manifest.json", "utf8"),
+    readFileSync(`${emsdkDir}/emsdk_manifest.json`, "utf8"),
   );
   const arch = process.arch === "arm64" ? "arm64" : "x86_64";
   const python = manifest.tools.find(
@@ -150,7 +166,7 @@ function windowsPython() {
   return {
     name: `python-${python.version}-${python.bitness}bit`,
     archive: python.url_windows,
-    dir: `.emsdk/python/${python.version}_${python.bitness}bit`,
+    dir: `${emsdkDir}/python/${python.version}_${python.bitness}bit`,
   };
 }
 
@@ -194,7 +210,7 @@ async function writeVersionHeaders() {
 }
 
 function emcc(args) {
-  return runEmscriptenTool(".emsdk/upstream/emscripten/emcc", args);
+  return runEmscriptenTool(`${emsdkDir}/upstream/emscripten/emcc`, args);
 }
 
 /**

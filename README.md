@@ -13,7 +13,7 @@ npm ci
 npm run build:wasm
 ```
 
-`npm run build:wasm` compiles [libdivecomputer](https://github.com/libdivecomputer/libdivecomputer) to `src/wasm/libdivecomputer.wasm`. The first run installs the Emscripten version pinned in `.emscripten-version` into `.emsdk`, which takes about 1.6 GB.
+`npm run build:wasm` compiles [libdivecomputer](https://github.com/libdivecomputer/libdivecomputer) to `src/wasm/libdivecomputer.wasm`. The first run installs the Emscripten version pinned in `.emscripten-version` into `.emsdk`, which takes about 1.6 GB. Git worktrees share the `.emsdk` of the main checkout.
 
 When a pull changes the pinned libdivecomputer commit, update the submodule before building again, because `git pull` leaves it on the old commit:
 

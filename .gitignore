@@ -4,3 +4,4 @@ dist/
 build/
 src/wasm/libdivecomputer.js
 src/wasm/libdivecomputer.wasm
+.claude/worktrees/
