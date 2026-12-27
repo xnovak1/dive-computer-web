@@ -1,4 +1,5 @@
-export { downloadDives, type Dive } from "./download.js";
+export type { DiveComputerDetails } from "./dive-computer-details.js";
+export { downloadDives, type Dive, type DownloadOptions } from "./download.js";
 export { listModels, type Model, type Transport } from "./models.js";
 export {
   parseDive,

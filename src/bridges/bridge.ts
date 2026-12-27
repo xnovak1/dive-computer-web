@@ -1,3 +1,4 @@
+import type { DiveComputerDetails } from "../dive-computer-details.js";
 import type { Dive } from "../download.js";
 import type { Model } from "../models.js";
 import type { OpenTransport } from "../transport.js";
@@ -30,6 +31,10 @@ export interface DownloadRequest {
   transport: OpenTransport;
   /** Called for each dive as it arrives, newest first. */
   onDive(dive: RawDive): void;
+  /** Called often, with how much of the download is done, from 0 to 1. */
+  onProgress(fraction: number): void;
+  /** Called once the dive computer has told what it is. */
+  onDiveComputer(details: DiveComputerDetails): void;
   /** Checked regularly. Once true, the download stops early. */
   isCancelled(): boolean;
 }

@@ -31,7 +31,10 @@ export async function listModels(): Promise<Model[]> {
   return listDescriptors(lib).map((descriptor) => readModel(lib, descriptor));
 }
 
-function readModel(lib: LibdivecomputerModule, descriptor: Pointer): Model {
+export function readModel(
+  lib: LibdivecomputerModule,
+  descriptor: Pointer,
+): Model {
   const bits = lib._dc_descriptor_get_transports(descriptor);
   return {
     ...readName(lib, descriptor),

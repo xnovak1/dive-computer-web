@@ -22,7 +22,7 @@ export class ReplayMismatchError extends Error {
 /**
  * Lets a recording stand in for the dive computer. The download fails with a
  * `ReplayMismatchError` as soon as it differs from the recording. As with every
- * failure, an application that leaves the loop early does not see it.
+ * failure, an application that cancels or leaves the loop early does not see it.
  */
 export function replay(
   recording: Recording,
@@ -45,6 +45,9 @@ class ReplayTransport implements OpenTransport {
   readonly #speed: ReplaySpeed;
   #next = 0;
   #mismatch: ReplayMismatchError | undefined;
+  #timeout = -1;
+  /** Fails a waiting read. */
+  #cancelRead = () => {};
   /** What to add to a recorded time to get the time in this replay. */
   #offset = performance.now();
 
@@ -54,12 +57,27 @@ class ReplayTransport implements OpenTransport {
     this.#speed = speed;
   }
 
-  /** Does nothing, because the recording says which reads time out. */
-  setTimeout(): void {}
+  /** Rarely matters, because the recording says which reads time out. */
+  setTimeout(milliseconds: number): void {
+    this.#timeout = milliseconds;
+  }
 
   async read(): Promise<Uint8Array> {
-    const { data } = await this.#perform("read");
-    return fromHex(data!);
+    const recorded = this.#take("read");
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      this.#cancelRead = () => reject(new TransportError("cancelled"));
+    });
+    if (recorded.failure === "cancelled") {
+      // It has to be cancelled again, before a real read would time out.
+      await Promise.race([cancelled, this.#waitForTimeout()]);
+      throw this.#differ("a cancel during the read", "no cancel");
+    }
+    await Promise.race([cancelled, this.#end(recorded)]);
+    return fromHex(recorded.data!);
+  }
+
+  cancelRead(): void {
+    this.#cancelRead();
   }
 
   async write(data: Uint8Array): Promise<void> {
@@ -83,12 +101,12 @@ class ReplayTransport implements OpenTransport {
     await this.#perform("close");
   }
 
-  /** Ends when and how the next recorded operation did. */
-  async #perform(
-    type: RecordedOperation["type"],
-    written?: string,
-  ): Promise<RecordedOperation> {
-    const recorded = this.#take(type, written);
+  async #perform(type: "write" | "close", written?: string): Promise<void> {
+    await this.#end(this.#take(type, written));
+  }
+
+  /** Ends an operation when and how it did in the recording. */
+  async #end(recorded: RecordedOperation): Promise<void> {
     await this.#waitForEnd(recorded);
     if (recorded.failure === "other") {
       throw new Error(
@@ -96,7 +114,6 @@ class ReplayTransport implements OpenTransport {
       );
     }
     if (recorded.failure) throw new TransportError(recorded.failure);
-    return recorded;
   }
 
   /** Moves on to the next recorded operation, which has to be the given one. */
@@ -107,14 +124,28 @@ class ReplayTransport implements OpenTransport {
       recorded?.type !== type ||
       (written !== undefined && recorded.data !== written)
     ) {
-      this.#mismatch = new ReplayMismatchError(
-        `The replay differs at operation ${this.#next}: ` +
-          `recorded ${describe(recorded?.type, recorded?.data)}, ` +
-          `but got ${describe(type, written)}`,
+      throw this.#differ(
+        describe(recorded?.type, recorded?.data),
+        describe(type, written),
       );
-      throw this.#mismatch;
     }
     return recorded;
+  }
+
+  /** Returns the error for a difference, which every later operation throws too. */
+  #differ(recorded: string, got: string): ReplayMismatchError {
+    this.#mismatch = new ReplayMismatchError(
+      `The replay differs at operation ${this.#next}: ` +
+        `recorded ${recorded}, but got ${got}`,
+    );
+    return this.#mismatch;
+  }
+
+  /** Waits as long as a real read without a reply, so forever if there is no limit. */
+  #waitForTimeout(): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.#timeout >= 0) setTimeout(resolve, this.#timeout);
+    });
   }
 
   async #waitForEnd({ type, start, end }: RecordedOperation): Promise<void> {

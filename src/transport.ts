@@ -11,9 +11,15 @@ export interface OpenTransport {
   /**
    * Waits for bytes from the dive computer. Over Bluetooth, one read returns
    * exactly one received packet, whatever its size. Rejects with a
-   * `TransportError` after a timeout or when the connection is lost.
+   * `TransportError` after a timeout, when the connection is lost or when it is
+   * cancelled.
    */
   read(size: number): Promise<Uint8Array>;
+  /**
+   * Cancels the read that is waiting now, if there is one. Later reads work as
+   * usual, because ending the session can take some.
+   */
+  cancelRead(): void;
   /** Sends bytes. The caller may reuse them once the promise settles. */
   write(data: Uint8Array<ArrayBuffer>): Promise<void>;
   sleep(milliseconds: number): Promise<void>;
@@ -31,18 +37,19 @@ export interface ChosenDiveComputer {
 /** Lets the diver choose a dive computer. */
 export type ChooseDiveComputer = () => Promise<ChosenDiveComputer>;
 
+const FAILURE_MESSAGES = {
+  timeout: "The dive computer did not answer in time",
+  disconnected: "The connection to the dive computer was lost",
+  cancelled: "Waiting for the dive computer was cancelled",
+};
+
 /** An expected failure of a transport. */
 export class TransportError extends Error {
   override readonly name = "TransportError";
-  readonly reason: "timeout" | "disconnected";
+  readonly reason: keyof typeof FAILURE_MESSAGES;
 
-  constructor(reason: "timeout" | "disconnected", options?: ErrorOptions) {
-    super(
-      reason === "timeout"
-        ? "The dive computer did not answer in time"
-        : "The connection to the dive computer was lost",
-      options,
-    );
+  constructor(reason: keyof typeof FAILURE_MESSAGES, options?: ErrorOptions) {
+    super(FAILURE_MESSAGES[reason], options);
     this.reason = reason;
   }
 }

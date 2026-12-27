@@ -69,8 +69,8 @@ class BluetoothTransport implements OpenTransport {
   readonly #packets: Uint8Array[] = [];
   readonly #disconnected: Promise<void>;
   #timeout = -1;
-  /** Lets a waiting read look again for a packet or a lost connection. */
-  #wake = () => {};
+  /** Lets a waiting read look again for a packet or a lost connection, or fail. */
+  #wake: (failure?: TransportError) => void = () => {};
 
   constructor(
     device: BluetoothDevice,
@@ -114,6 +114,10 @@ class BluetoothTransport implements OpenTransport {
     );
   }
 
+  cancelRead(): void {
+    this.#wake(new TransportError("cancelled"));
+  }
+
   async write(data: Uint8Array<ArrayBuffer>): Promise<void> {
     try {
       await this.#write.writeValueWithoutResponse(data);
@@ -137,14 +141,18 @@ class BluetoothTransport implements OpenTransport {
     this.#server.disconnect();
   }
 
-  /** Waits until a packet arrives, the connection is lost or time runs out. */
+  /**
+   * Waits until a packet arrives, the connection is lost or time runs out.
+   * Rejects if the read is cancelled.
+   */
   #waitForChange(): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const timer =
         this.#timeout < 0 ? undefined : setTimeout(resolve, this.#timeout);
-      this.#wake = () => {
+      this.#wake = (failure) => {
         clearTimeout(timer);
-        resolve();
+        if (failure) reject(failure);
+        else resolve();
       };
     });
   }
