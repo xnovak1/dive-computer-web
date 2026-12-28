@@ -1,6 +1,11 @@
 import type { Bridge, RawDive } from "./bridges/bridge.js";
 import { jspiBridge } from "./bridges/jspi.js";
 import type { DiveComputerDetails } from "./dive-computer-details.js";
+import {
+  createMarker,
+  findKnownDive,
+  type DownloadMarker,
+} from "./download-marker.js";
 import { DiveComputerError } from "./errors.js";
 import type { Model } from "./models.js";
 import { prepareParser, type ParsedDive, type ParseRawData } from "./parse.js";
@@ -42,6 +47,13 @@ export interface DownloadOptions {
    */
   signal?: AbortSignal;
   /**
+   * The marker of the last complete download from this dive computer. The download
+   * stops at the dives that were there by then. A marker from another dive computer
+   * is ignored, so that no dive is skipped. So is one from the same dive computer if
+   * it was taken for another model.
+   */
+  marker?: DownloadMarker | undefined;
+  /**
    * Called often during the download, with how much of it is done, from 0 to 1.
    *
    * This is an estimate. It can go down while the dive computer is still sending
@@ -51,6 +63,14 @@ export interface DownloadOptions {
   onProgress?(fraction: number): void;
   /** Called once the connected dive computer has told what it is. */
   onDiveComputer?(details: DiveComputerDetails): void;
+  /**
+   * Called at the end of a complete download, once the loop has handled every
+   * dive, with the marker for the next download.
+   *
+   * Never called if the download failed or was cancelled, or if the loop was left
+   * early, because the next download would then skip older dives for good.
+   */
+  onComplete?(marker: DownloadMarker): void;
 }
 
 /** Adds the limit that keeps a recording short. Applications cannot set it. */
@@ -93,8 +113,9 @@ export async function* downloadThrough(
 ): AsyncGenerator<Dive, void, undefined> {
   const { signal } = options;
   signal?.throwIfAborted();
+  let nextMarker: DownloadMarker | undefined;
   try {
-    yield* deliverDives(bridge, choose, model, options);
+    nextMarker = yield* deliverDives(bridge, choose, model, options);
   } catch (error) {
     // After a cancel, it does not matter what else went wrong.
     signal?.throwIfAborted();
@@ -102,15 +123,20 @@ export async function* downloadThrough(
   }
   // Even if every dive arrived, a cancelled download is not a complete one.
   signal?.throwIfAborted();
+  if (nextMarker) callApplication(() => options.onComplete?.(nextMarker));
 }
 
+/**
+ * Returns the next marker once the loop has handled every dive, but only if there were
+ * no older ones that the limit left out (ADR 0004).
+ */
 async function* deliverDives(
   bridge: Bridge,
   choose: ChooseDiveComputer,
   model: Model,
   options: LimitedDownloadOptions,
-): AsyncGenerator<Dive, void, undefined> {
-  const { signal, maxDives = Infinity } = options;
+): AsyncGenerator<Dive, DownloadMarker | undefined, undefined> {
+  const { signal, marker, maxDives = Infinity } = options;
   if (isDownloading) {
     throw new DiveComputerError(
       "downloadRunning",
@@ -137,10 +163,14 @@ async function* deliverDives(
   let running = true;
   let arrivedCount = 0;
   let stopRequested = false;
+  let diveComputer: DiveComputerDetails = {};
+  let knownDiveId: string | undefined;
+  let newestDiveId: string | undefined;
   const finished = runDownload({
     transport,
     onDive(dive) {
       arrived.push(dive);
+      newestDiveId ??= dive.id;
       // Decided here and not in the loop below, so that a replay stops at the
       // same point as its recording.
       if (++arrivedCount >= maxDives) stopRequested = true;
@@ -148,8 +178,12 @@ async function* deliverDives(
     },
     onProgress: (fraction) =>
       callApplication(() => options.onProgress?.(fraction)),
-    onDiveComputer: (details) =>
-      callApplication(() => options.onDiveComputer?.(details)),
+    findDiveToStopAt(details) {
+      diveComputer = details;
+      callApplication(() => options.onDiveComputer?.(details));
+      knownDiveId = marker && findKnownDive(marker, model, details);
+      return knownDiveId;
+    },
     isCancelled: () => stopRequested || (signal?.aborted ?? false),
   })
     .finally(() => transport.close())
@@ -179,6 +213,8 @@ async function* deliverDives(
     await finished.catch(() => {});
     signal?.removeEventListener("abort", cancelRead);
   }
+  if (arrivedCount >= maxDives) return undefined;
+  return createMarker(model, diveComputer, newestDiveId ?? knownDiveId);
 }
 
 /** Does everything that comes before the download itself. */

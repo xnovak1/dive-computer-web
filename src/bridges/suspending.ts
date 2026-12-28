@@ -1,5 +1,5 @@
 import { prepareDetails } from "../dive-computer-details.js";
-import { toHex } from "../hex.js";
+import { fromHex, toHex } from "../hex.js";
 import {
   createDownloadError,
   DC_STATUS,
@@ -89,8 +89,13 @@ async function prepare(
         rawData: copyBytes(lib, data, size),
       }),
     onProgress: (fraction) => request.onProgress(fraction),
-    onDiveComputer: (modelNumber, firmware, serialNumber) =>
-      request.onDiveComputer(readDetails(modelNumber, firmware, serialNumber)),
+    findDiveToStopAt(modelNumber, firmware, serialNumber, idOut, maxIdSize) {
+      const details = readDetails(modelNumber, firmware, serialNumber);
+      const id = fromHex(request.findDiveToStopAt(details) ?? "");
+      if (id.length > maxIdSize) return 0;
+      lib.HEAPU8.set(id, idOut);
+      return id.length;
+    },
     isCancelled: () => request.isCancelled(),
   });
 

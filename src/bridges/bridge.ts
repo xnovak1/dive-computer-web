@@ -39,8 +39,11 @@ export interface DownloadRequest {
   onDive(dive: RawDive): void;
   /** Called often, with how much of the download is done, from 0 to 1. */
   onProgress(fraction: number): void;
-  /** Called once the dive computer has told what it is. */
-  onDiveComputer(details: DiveComputerDetails): void;
+  /**
+   * Called once the dive computer has told what it is. Returns the id of the dive
+   * to stop at, which is not delivered, or undefined to download every dive.
+   */
+  findDiveToStopAt(details: DiveComputerDetails): string | undefined;
   /** Checked regularly. Once true, the download stops early. */
   isCancelled(): boolean;
 }
