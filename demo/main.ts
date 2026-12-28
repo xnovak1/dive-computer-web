@@ -4,21 +4,30 @@ import { jspiBridge } from "../src/bridges/jspi.js";
 import { downloadThrough } from "../src/download.js";
 import {
   listModels,
+  listTransports,
   type DiveComputerDetails,
   type DownloadOptions,
+  type ListedModel,
   type Model,
   type Transport,
+  type TransportSupport,
 } from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
 import { createDiveItem } from "./dive-item.js";
-import { describeError } from "./error-message.js";
+import { describeError, ERROR_MESSAGES } from "./error-message.js";
 
 const TRANSPORT_NAMES: Record<Transport, string> = {
   ble: "Bluetooth Low Energy",
   serial: "Serial",
   usbhid: "USB HID",
   usb: "USB",
+};
+
+const LIBRARY_SUPPORT: Record<TransportSupport["librarySupport"], string> = {
+  full: "Supported for some models",
+  experimental: "Experimental, never tested with a real dive computer",
+  none: "Not supported yet",
 };
 
 const BRIDGES: Record<string, Bridge> = {
@@ -28,6 +37,7 @@ const BRIDGES: Record<string, Bridge> = {
 
 const status = document.querySelector("#status")!;
 const rows = document.querySelector("#models")!;
+const transportSection = document.querySelector<HTMLElement>("#transports")!;
 const downloadStatus = document.querySelector("#download-status")!;
 const diveComputerText = document.querySelector("#dive-computer")!;
 const runningDownload =
@@ -50,30 +60,75 @@ setControlsDisabled(false);
 try {
   const models = await listModels();
   rows.append(...models.map(createRow));
-  status.textContent = `${models.length} models`;
+  transportSection
+    .querySelector("tbody")!
+    .append(...listTransports().map(createTransportRow));
+  transportSection.hidden = false;
+  const usableCount = models.filter(({ obstacle }) => !obstacle).length;
+  status.textContent = `${models.length} models, ${usableCount} of which can be used in this browser`;
+  if (usableCount === 0) {
+    downloadStatus.textContent = ERROR_MESSAGES.unsupportedBrowser;
+  }
 } catch (error) {
   console.error(error);
-  status.textContent = `Could not load the models. ${describeError(error)}`;
+  status.textContent = "Could not load the models.";
+  downloadStatus.textContent = describeError(error);
 }
 
-function createRow(model: Model): HTMLTableRowElement {
-  const row = document.createElement("tr");
+function createRow(model: ListedModel): HTMLTableRowElement {
   const transports = model.transports.map((name) => TRANSPORT_NAMES[name]);
-  for (const text of [
+  const row = createTextRow([
     model.vendor,
     model.product,
     transports.join(", ") || "None available",
-  ]) {
-    row.insertCell().textContent = text;
-  }
+    describeStatus(model),
+  ]);
   const downloadCell = row.insertCell();
-  if (model.transports.includes("ble")) {
+  if (model.obstacle) {
+    downloadCell.textContent = explainObstacle(model);
+  } else {
     const button = document.createElement("button");
     button.textContent = "Download";
     button.ariaLabel = `Download from ${model.vendor} ${model.product}`;
     button.onclick = () => void download(model);
     downloadCell.append(button);
   }
+  return row;
+}
+
+/** Models that cannot be attempted in any browser are not called untested. */
+function describeStatus({ verified, obstacle }: ListedModel): string {
+  if (verified) return "Verified";
+  return obstacle === "unsupportedTransport" ? "" : "Untested";
+}
+
+/** Says why the model cannot be used in this browser. */
+function explainObstacle({ obstacle, transports }: ListedModel): string {
+  if (obstacle === "unsupportedTransport") {
+    return "This library cannot connect to it, in any browser";
+  }
+  const missing = listTransports()
+    .filter(
+      ({ transport, browserSupport, librarySupport }) =>
+        transports.includes(transport) &&
+        !browserSupport &&
+        librarySupport !== "none",
+    )
+    .map(({ transport }) => TRANSPORT_NAMES[transport]);
+  return `This browser lacks ${missing.join(" and ")}`;
+}
+
+function createTransportRow(support: TransportSupport): HTMLTableRowElement {
+  return createTextRow([
+    TRANSPORT_NAMES[support.transport],
+    support.browserSupport ? "Supported" : "Not supported",
+    LIBRARY_SUPPORT[support.librarySupport],
+  ]);
+}
+
+function createTextRow(texts: string[]): HTMLTableRowElement {
+  const row = document.createElement("tr");
+  for (const text of texts) row.insertCell().textContent = text;
   return row;
 }
 

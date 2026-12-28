@@ -22,11 +22,19 @@ _Avoid_: Supported model
 A **Model** the library can attempt to download from, but for which no **Recording** exists.
 _Avoid_: Unsupported model
 
+**Obstacle**:
+Why no **Download** from a **Model** can work in the current browser: either the browser or this library cannot connect to it.
+_Avoid_: Problem, limitation
+
 ### Communication
 
 **Transport**:
 A way of exchanging bytes with a **Dive computer**: Bluetooth Low Energy, serial, USB HID or USB.
 _Avoid_: Connection, protocol, channel
+
+**Experimental transport**:
+A **Transport** that the library offers, but that has never been tested with a real **Dive computer**.
+_Avoid_: Beta transport, untested transport
 
 **Recording**:
 The complete, timed history of one real exchange over a **Transport**, including timeouts and disconnects.

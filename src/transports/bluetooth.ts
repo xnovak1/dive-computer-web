@@ -1,5 +1,6 @@
 import { DiveComputerError } from "../errors.js";
 import type { Model } from "../models.js";
+import { hasDeviceApi } from "../support.js";
 import {
   TransportError,
   type ChosenDiveComputer,
@@ -37,7 +38,7 @@ export async function chooseBluetooth(
       `Bluetooth is not available for the ${model.vendor} ${model.product}`,
     );
   }
-  if (!navigator.bluetooth) {
+  if (!hasDeviceApi("ble")) {
     throw new DiveComputerError(
       "unsupportedBrowser",
       "This browser does not support Web Bluetooth, or the page was not loaded over HTTPS",

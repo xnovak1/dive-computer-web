@@ -4,6 +4,7 @@ import {
   readName,
   TRANSPORT_BITS,
 } from "./libdivecomputer.js";
+import { findObstacle, type Obstacle } from "./support.js";
 import type { LibdivecomputerModule, Pointer } from "./wasm/libdivecomputer.js";
 
 /**
@@ -18,17 +19,52 @@ export interface Model {
   product: string;
   /**
    * The transports this model can use. Empty when the model only communicates
-   * in a way that this library does not offer, such as infrared.
+   * in another way, such as infrared.
    */
   transports: Transport[];
 }
 
+/** A model as `listModels` describes it. */
+export interface ListedModel extends Model {
+  /**
+   * Whether a recording of a real download exists for the model, which the tests
+   * of this library replay. Any other model that a download can be attempted from
+   * is untested, so the download may fail.
+   */
+  verified: boolean;
+  /**
+   * Why `downloadDives` cannot work for the model in the current browser: the
+   * code of the error that it would fail with. Absent if a download can be
+   * attempted.
+   */
+  obstacle?: Obstacle;
+}
+
+/** The models with a recording from a real dive computer in test/recordings. */
+const VERIFIED_MODELS: readonly Pick<Model, "vendor" | "product">[] = [
+  { vendor: "Shearwater", product: "Peregrine" },
+];
+
 const TRANSPORTS = Object.keys(TRANSPORT_BITS) as Transport[];
 
 /** Lists every model known to libdivecomputer, in libdivecomputer's order. */
-export async function listModels(): Promise<Model[]> {
+export async function listModels(): Promise<ListedModel[]> {
   const lib = await loadLibdivecomputer();
-  return listDescriptors(lib).map((descriptor) => readModel(lib, descriptor));
+  return listDescriptors(lib).map((descriptor) => {
+    const model = readModel(lib, descriptor);
+    const obstacle = findObstacle(model);
+    return {
+      ...model,
+      verified: isVerified(model),
+      ...(obstacle && { obstacle }),
+    };
+  });
+}
+
+function isVerified({ vendor, product }: Model): boolean {
+  return VERIFIED_MODELS.some(
+    (model) => model.vendor === vendor && model.product === product,
+  );
 }
 
 export function readModel(

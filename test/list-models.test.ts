@@ -1,14 +1,21 @@
 import { expect, test } from "vitest";
 
-import { listModels } from "../src/index.js";
-import { removeJspi } from "./fakes/browser.js";
+import { downloadDives, listModels } from "../src/index.js";
+import {
+  ALL_DEVICE_APIS,
+  offerDeviceApis,
+  removeJspi,
+} from "./fakes/browser.js";
+
+async function findModel(vendor: string, product: string) {
+  const models = await listModels();
+  return models.find(
+    (model) => model.vendor === vendor && model.product === product,
+  )!;
+}
 
 test("lists the Shearwater Peregrine as a Bluetooth Low Energy model", async () => {
-  const models = await listModels();
-
-  expect(models).toContainEqual({
-    vendor: "Shearwater",
-    product: "Peregrine",
+  expect(await findModel("Shearwater", "Peregrine")).toMatchObject({
     transports: ["ble"],
   });
 });
@@ -22,17 +29,84 @@ test.each([
     product: "OSTC 4",
     transports: ["ble", "serial"],
   },
-])("lists the transports of the $vendor $product", async (model) => {
-  expect(await listModels()).toContainEqual(model);
-});
+])(
+  "lists the transports of the $vendor $product",
+  async ({ vendor, product, transports }) => {
+    expect(await findModel(vendor, product)).toMatchObject({ transports });
+  },
+);
 
 test("lists a model that only communicates over infrared without any transports", async () => {
-  expect(await listModels()).toContainEqual({
-    vendor: "Uwatec",
-    product: "Smart Pro",
+  expect(await findModel("Uwatec", "Smart Pro")).toMatchObject({
     transports: [],
   });
 });
+
+test("lists no obstacle for a model that this browser can download from", async () => {
+  offerDeviceApis("bluetooth");
+
+  expect(await findModel("Shearwater", "Peregrine")).not.toHaveProperty(
+    "obstacle",
+  );
+});
+
+test.each([
+  {
+    title: "a Bluetooth model in a browser without device APIs",
+    vendor: "Shearwater",
+    product: "Peregrine",
+    apis: [],
+    obstacle: "unsupportedBrowser",
+  },
+  {
+    title: "a Bluetooth model in a browser with only the other device APIs",
+    vendor: "Shearwater",
+    product: "Peregrine",
+    apis: ["serial", "hid", "usb"] as const,
+    obstacle: "unsupportedBrowser",
+  },
+  {
+    title: "a model whose transport the library does not support yet",
+    vendor: "Suunto",
+    product: "Vyper",
+    apis: ALL_DEVICE_APIS,
+    obstacle: "unsupportedTransport",
+  },
+  {
+    title: "a Bluetooth model whose Bluetooth service is not known",
+    vendor: "Suunto",
+    product: "EON Steel",
+    apis: ALL_DEVICE_APIS,
+    obstacle: "unsupportedTransport",
+  },
+  {
+    title:
+      "a model that no browser could help with, in one without device APIs",
+    vendor: "Suunto",
+    product: "Vyper",
+    apis: [],
+    obstacle: "unsupportedTransport",
+  },
+  {
+    title: "a model that only communicates over infrared",
+    vendor: "Uwatec",
+    product: "Smart Pro",
+    apis: ALL_DEVICE_APIS,
+    obstacle: "unsupportedTransport",
+  },
+])(
+  "lists the error that a download fails with as the obstacle for $title",
+  async ({ vendor, product, apis, obstacle }) => {
+    offerDeviceApis(...apis);
+
+    const model = await findModel(vendor, product);
+
+    expect(model.obstacle).toBe(obstacle);
+    await expect(downloadDives(model).next()).rejects.toMatchObject({
+      code: obstacle,
+    });
+  },
+);
 
 test("fails clearly in a browser without JSPI", async () => {
   removeJspi();

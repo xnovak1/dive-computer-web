@@ -1,7 +1,12 @@
 export type { DiveComputerDetails } from "./dive-computer-details.js";
 export { downloadDives, type Dive, type DownloadOptions } from "./download.js";
 export { DiveComputerError, type DiveComputerErrorCode } from "./errors.js";
-export { listModels, type Model, type Transport } from "./models.js";
+export {
+  listModels,
+  type ListedModel,
+  type Model,
+  type Transport,
+} from "./models.js";
 export {
   parseDive,
   type DiveMode,
@@ -13,3 +18,8 @@ export {
   type Tank,
   type TankPressure,
 } from "./parse.js";
+export {
+  listTransports,
+  type Obstacle,
+  type TransportSupport,
+} from "./support.js";

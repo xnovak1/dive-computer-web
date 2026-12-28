@@ -4,7 +4,11 @@ import {
   downloadThrough,
   type LimitedDownloadOptions,
 } from "../src/download.js";
-import type { Dive, DiveComputerDetails } from "../src/index.js";
+import {
+  listModels,
+  type Dive,
+  type DiveComputerDetails,
+} from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
 import { replay } from "../src/replay.js";
 import type { ChooseDiveComputer } from "../src/transport.js";
@@ -495,6 +499,21 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
 
     expect(error).toMatchObject(mismatch("nothing", "read"));
   });
+});
+
+test("a recording does not contain whether its model was verified by then", async () => {
+  const listed = (await listModels()).find(({ verified }) => verified)!;
+  new FakePeregrine([]).bluetooth.install();
+  let recording: Recording | undefined;
+
+  const choose = record(
+    listed,
+    () => chooseBluetooth(listed),
+    (finished) => (recording = finished),
+  );
+  await run(downloadThrough(BRIDGES[0]!.bridge, choose, listed));
+
+  expect(recording!.model).toStrictEqual(PEREGRINE);
 });
 
 test("a recording in an unknown version of the format is refused", () => {

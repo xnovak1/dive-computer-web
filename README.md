@@ -94,9 +94,43 @@ const parsed = await parseDive(model, rawData);
 
 If the raw dive data is unreadable, `dive.parsed` is absent and `parseDive` rejects with a [`DiveComputerError`](#errors).
 
+### What works in this browser
+
+`listModels` tells for each model whether a download can work, so that a diver only gets to choose from those:
+
+```ts
+const models = await listModels();
+const usable = models.filter((model) => !model.obstacle);
+```
+
+- **`obstacle`** is the code of the [error](#errors) that a download would fail with: `unsupportedBrowser` if another browser could do it, or `unsupportedTransport` if none can. It is absent if a download can be attempted.
+- **`verified`** tells whether a recording of a real download from the model is replayed in the tests. Any other model without an `obstacle` is untested, so a download from it may fail.
+
+`listTransports` tells which transports work:
+
+```ts
+import { listTransports } from "dive-computer-web";
+
+for (const { transport, browserSupport, librarySupport } of listTransports()) {
+  // …
+}
+```
+
+- **`browserSupport`** is `true` if the current browser has the device API for the transport. It does not tell whether Bluetooth is turned on.
+- **`librarySupport`** is the same in every browser: `"full"`, `"experimental"` if the transport has never been tested with a real dive computer, or `"none"` if it is not available yet.
+
+| Transport | What it is           | Device API    | `librarySupport` |
+| --------- | -------------------- | ------------- | ---------------- |
+| `ble`     | Bluetooth Low Energy | Web Bluetooth | `"full"`         |
+| `serial`  | Serial               | Web Serial    | `"none"`         |
+| `usbhid`  | USB HID              | WebHID        | `"none"`         |
+| `usb`     | USB                  | WebUSB        | `"none"`         |
+
+In a browser without JSPI nothing works, whatever its device APIs. `listModels` and `listTransports` then fail with `unsupportedBrowser`, like a download.
+
 ### Models
 
-So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. All other models are untested.
+So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
 
 ## Development
 
@@ -171,7 +205,8 @@ for await (const dive of downloadThrough(
 The recordings in `test/recordings` are replayed by `test/recordings.test.ts`. Next to each one is a `.dives.json` file with the dives it has to deliver, raw and parsed. To add a recording:
 
 1. Save it there without changing it.
-2. Run `npm test`, which writes the `.dives.json` file.
-3. Compare the values in that file with what the dive computer shows, and commit both files.
+2. Add its model to `VERIFIED_MODELS` in `src/models.ts`, if it is not there yet.
+3. Run `npm test`, which writes the `.dives.json` file.
+4. Compare the values in that file with what the dive computer shows, and commit all changes.
 
-After an intended change to the parsed form, `npm test -- -u` writes the files again. `fake-peregrine.json` was made with the fake in `test/fakes/peregrine.ts`, not with a real dive computer.
+After an intended change to the parsed form, `npm test -- -u` writes the files again. `fake-peregrine.json` was made with the fake in `test/fakes/peregrine.ts`, not with a real dive computer. Recordings whose name starts with `fake-` do not make a model verified.

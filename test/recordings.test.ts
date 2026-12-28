@@ -3,7 +3,12 @@ import { describe, expect, test } from "vitest";
 
 import { downloadThrough } from "../src/download.js";
 import { toHex } from "../src/hex.js";
-import type { Dive, DiveComputerDetails } from "../src/index.js";
+import {
+  listModels,
+  type Dive,
+  type DiveComputerDetails,
+  type Model,
+} from "../src/index.js";
 import type { Recording } from "../src/recording.js";
 import { replay } from "../src/replay.js";
 import { BRIDGES } from "./bridges.js";
@@ -41,6 +46,19 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     },
   );
 });
+
+test("exactly the models with a recording from a real dive computer are verified", async () => {
+  const recorded = RECORDINGS.filter(
+    ({ path }) => !path.startsWith("./recordings/fake-"),
+  ).map(({ recording }) => nameOf(recording.model));
+  const verified = (await listModels()).filter((model) => model.verified);
+
+  expect(new Set(verified.map(nameOf))).toEqual(new Set(recorded));
+});
+
+function nameOf({ vendor, product }: Model): string {
+  return `${vendor} ${product}`;
+}
 
 /** Writes the raw dive data in hexadecimal. */
 function toJson(dives: Dive[]): string {

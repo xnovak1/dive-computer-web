@@ -62,7 +62,7 @@ export interface RecordedOperation {
  * download is limited to the newest dives, pass the same limit here.
  */
 export function record(
-  model: Model,
+  { vendor, product, transports }: Model,
   choose: ChooseDiveComputer,
   onRecording: (recording: Recording) => void,
   maxDives?: number,
@@ -76,7 +76,9 @@ export function record(
         const transport = await chosen.connect();
         const recording: Recording = {
           version: RECORDING_VERSION,
-          model,
+          // Only these, because a model from listModels has properties that depend
+          // on the browser and the version of this library.
+          model: { vendor, product, transports },
           transport: transport.type,
           date: new Date().toISOString(),
           browser: navigator.userAgent,
