@@ -6,71 +6,99 @@ import { execFileSync } from "node:child_process";
 const SUBMODULE = "libdivecomputer";
 const SUBMODULE_URL = "https://github.com/libdivecomputer/libdivecomputer";
 const BRANCH = "update-libdivecomputer";
+const CI_WORKFLOW = "ci.yml";
 
 git("fetch", "--quiet", "origin", "main");
 git("submodule", "--quiet", "update", "--init", "--remote", SUBMODULE);
 
 const pinned = git("rev-parse", `origin/main:${SUBMODULE}`);
 const newest = git("-C", SUBMODULE, "rev-parse", "HEAD");
-const pullRequest = findOpenPullRequest();
-if (pullRequest) {
-  git("fetch", "--quiet", "origin", `+${BRANCH}:refs/remotes/origin/${BRANCH}`);
-}
 if (git("-C", SUBMODULE, "rev-list", `${pinned}..${newest}`) === "") {
   console.log("libdivecomputer has no new commits.");
-} else if (
-  pullRequest &&
-  git("rev-parse", `origin/${BRANCH}:${SUBMODULE}`) === newest
-) {
-  console.log("The open pull request already has the newest commit.");
 } else {
-  update();
+  // Each step only does what is missing, so that a run also completes what an
+  // earlier one could not finish.
+  const description = describeUpdate();
+  const pullRequest = findOpenPullRequest();
+  if (pullRequest) {
+    updateBranch(description.title);
+    updateDescription(pullRequest, description);
+  } else {
+    createBranch(description.title);
+    createPullRequest(description);
+  }
+  startCi();
 }
 
-function update() {
-  const { title, body } = describeUpdate();
-  if (pullRequest) {
-    // Someone may have pushed to the branch, for example to adapt our code, so its
-    // commits are kept. CI runs on the branch alone, so it also needs the newest main.
-    git("checkout", "--quiet", "-B", BRANCH, `origin/${BRANCH}`);
-    git("merge", "--quiet", "--no-edit", "origin/main");
-  } else {
-    git("checkout", "--quiet", "-B", BRANCH, "origin/main");
-  }
+function createBranch(title) {
+  git("checkout", "--quiet", "-B", BRANCH, "origin/main");
+  commitUpdate(title);
+  // Replaces what a closed pull request may have left behind.
+  git("push", "--quiet", "--force", "origin", BRANCH);
+}
+
+/**
+ * Someone may have pushed to the branch, for example to adapt our code, so its
+ * commits are kept.
+ */
+function updateBranch(title) {
+  const remoteBranch = `origin/${BRANCH}`;
+  git("fetch", "--quiet", "origin", `+${BRANCH}:refs/remotes/${remoteBranch}`);
+  git("checkout", "--quiet", "-B", BRANCH, remoteBranch);
+  if (git("rev-parse", `${remoteBranch}:${SUBMODULE}`) === newest) return;
+  // CI runs on the branch alone, so it also needs the newest main.
+  git("merge", "--quiet", "--no-edit", "origin/main");
+  commitUpdate(title);
+  git("push", "--quiet", "origin", BRANCH);
+}
+
+function commitUpdate(title) {
   git("add", SUBMODULE);
   git("commit", "--quiet", "-m", title);
-
-  if (pullRequest) {
-    git("push", "--quiet", "origin", BRANCH);
-    // Not `gh pr edit`, which also reads projects and reviewers, for which a
-    // workflow token may lack the permission.
-    gh(
-      ...["api", "--method", "PATCH"],
-      `repos/{owner}/{repo}/pulls/${pullRequest.number}`,
-      ...["--raw-field", `title=${title}`, "--raw-field", `body=${body}`],
-    );
-  } else {
-    // Replaces what a closed pull request may have left behind.
-    git("push", "--quiet", "--force", "origin", BRANCH);
-    gh(
-      ...["pr", "create", "--head", BRANCH, "--base", "main"],
-      ...["--title", title, "--body", body],
-    );
-  }
-  // GitHub does not start CI by itself for a pull request from a workflow token,
-  // but it does let that token start a workflow.
-  gh("workflow", "run", "ci.yml", "--ref", BRANCH);
 }
 
 function findOpenPullRequest() {
   const pullRequests = JSON.parse(
     gh(
       ...["pr", "list", "--state", "open", "--head", BRANCH, "--base", "main"],
-      ...["--json", "number,isCrossRepository"],
+      ...["--json", "number,isCrossRepository,title,body"],
     ),
   );
   // A fork can have a branch with the same name.
   return pullRequests.find(({ isCrossRepository }) => !isCrossRepository);
+}
+
+function createPullRequest({ title, body }) {
+  gh(
+    ...["pr", "create", "--head", BRANCH, "--base", "main"],
+    ...["--title", title, "--body", body],
+  );
+}
+
+function updateDescription(pullRequest, { title, body }) {
+  if (pullRequest.title === title && pullRequest.body === body) return;
+  // Not `gh pr edit`, which also reads projects and reviewers, for which a
+  // workflow token may lack the permission.
+  gh(
+    ...["api", "--method", "PATCH"],
+    `repos/{owner}/{repo}/pulls/${pullRequest.number}`,
+    ...["--raw-field", `title=${title}`, "--raw-field", `body=${body}`],
+  );
+}
+
+/**
+ * GitHub only creates a CI run that waits for approval for a pull request from a
+ * workflow token, but it does let that token start a workflow.
+ */
+function startCi() {
+  const runs = JSON.parse(
+    gh(
+      ...["run", "list", "--workflow", CI_WORKFLOW],
+      ...["--commit", git("rev-parse", "HEAD"), "--json", "conclusion"],
+    ),
+  );
+  if (runs.some(({ conclusion }) => conclusion !== "action_required")) return;
+  gh("workflow", "run", CI_WORKFLOW, "--ref", BRANCH);
 }
 
 /**
@@ -85,16 +113,20 @@ function describeUpdate() {
 
   const type = added.length > 0 ? "feat" : "fix";
   const body = [
-    `Updates libdivecomputer from ${pinned.slice(0, 7)} to ${newest.slice(0, 7)} ([all changes](${SUBMODULE_URL}/compare/${pinned}...${newest})).`,
+    `Updates libdivecomputer from ${shorten(pinned)} to ${shorten(newest)} ([all changes](${SUBMODULE_URL}/compare/${pinned}...${newest})).`,
     `### New commits\n\n${listCommits()}`,
-    ...(added.length > 0 ? [`### Added models\n\n${list(added)}`] : []),
-    ...(removed.length > 0 ? [`### Removed models\n\n${list(removed)}`] : []),
+    ...(added.length > 0
+      ? [`### Added models\n\n${toMarkdownList(added)}`]
+      : []),
+    ...(removed.length > 0
+      ? [`### Removed models\n\n${toMarkdownList(removed)}`]
+      : []),
     ...(added.length + removed.length === 0
       ? ["No models were added or removed."]
       : []),
   ].join("\n\n");
   return {
-    title: `${type}: update libdivecomputer to ${newest.slice(0, 7)}`,
+    title: `${type}: update libdivecomputer to ${shorten(newest)}`,
     body,
   };
 }
@@ -104,13 +136,13 @@ function listCommits() {
     ...["-C", SUBMODULE, "log", "--reverse", "--format=%H %s"],
     `${pinned}..${newest}`,
   );
-  return list(
+  return toMarkdownList(
     log.split("\n").map((line) => {
       const [commit] = line.split(" ", 1);
       // As code, so that GitHub does not link numbers to issues in this
       // repository or notify people.
       const subject = line.slice(commit.length + 1).replaceAll("`", "'");
-      return `[${commit.slice(0, 7)}](${SUBMODULE_URL}/commit/${commit}) \`${subject}\``;
+      return `[${shorten(commit)}](${SUBMODULE_URL}/commit/${commit}) \`${subject}\``;
     }),
   );
 }
@@ -130,7 +162,11 @@ function readModels(commit) {
   return models;
 }
 
-function list(items) {
+function shorten(commit) {
+  return commit.slice(0, 7);
+}
+
+function toMarkdownList(items) {
   return items.map((item) => `- ${item}`).join("\n");
 }
 

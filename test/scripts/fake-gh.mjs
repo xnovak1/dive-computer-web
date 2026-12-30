@@ -10,6 +10,13 @@ const stateFile = process.env.FAKE_GH_STATE;
 const state = JSON.parse(readFileSync(stateFile, "utf8"));
 const [group, command, ...args] = process.argv.slice(2);
 
+const failure = state.failures?.indexOf(`${group} ${command}`) ?? -1;
+if (failure >= 0) {
+  state.failures.splice(failure, 1);
+  save();
+  throw new Error("HTTP 502: Bad Gateway");
+}
+
 const string = { type: "string" };
 const { values, positionals } = parseArgs({
   args,
@@ -17,12 +24,14 @@ const { values, positionals } = parseArgs({
   options: {
     base: string,
     body: string,
+    commit: string,
     head: string,
     json: string,
     "raw-field": { type: "string", multiple: true },
     ref: string,
     state: string,
     title: string,
+    workflow: string,
   },
 });
 
@@ -45,7 +54,7 @@ switch (`${group} ${command}`) {
     break;
   }
   case "pr create": {
-    findPushedCommit(values.head);
+    const commit = findPushedCommit(values.head);
     if (
       state.pullRequests.some(
         (pullRequest) =>
@@ -64,6 +73,12 @@ switch (`${group} ${command}`) {
       baseRefName: values.base,
       title: values.title,
       body: values.body,
+    });
+    // GitHub creates this run for a workflow token too, but it waits for approval.
+    state.workflowRuns.push({
+      workflow: "ci.yml",
+      commit,
+      conclusion: "action_required",
     });
     break;
   }
@@ -87,12 +102,29 @@ switch (`${group} ${command}`) {
     state.workflowRuns.push({
       workflow: positionals[0],
       commit: findPushedCommit(values.ref),
+      conclusion: "",
     });
+    break;
+  case "run list":
+    console.log(
+      JSON.stringify(
+        state.workflowRuns
+          .filter(
+            (run) =>
+              run.workflow === values.workflow && run.commit === values.commit,
+          )
+          .map(({ conclusion }) => ({ conclusion })),
+      ),
+    );
     break;
   default:
     throw new Error(`Unexpected command: gh ${group} ${command}`);
 }
-writeFileSync(stateFile, JSON.stringify(state));
+save();
+
+function save() {
+  writeFileSync(stateFile, JSON.stringify(state));
+}
 
 /** Fails if the branch has not been pushed. */
 function findPushedCommit(branch) {

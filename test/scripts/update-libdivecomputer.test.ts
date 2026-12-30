@@ -29,7 +29,9 @@ interface PullRequest {
 
 interface GitHubState {
   pullRequests: PullRequest[];
-  workflowRuns: { workflow: string; commit: string }[];
+  workflowRuns: { workflow: string; commit: string; conclusion: string }[];
+  /** The commands that fail the next time they are used. */
+  failures?: string[];
 }
 
 let dir: string;
@@ -91,15 +93,13 @@ describe.skipIf(process.platform === "win32")("the weekly update", () => {
     runUpdate();
 
     const title = `fix: update libdivecomputer to ${newest.slice(0, 7)}`;
-    const { pullRequests, workflowRuns } = readGitHub();
+    const { pullRequests } = readGitHub();
     expect(pullRequests).toMatchObject([
       { headRefName: BRANCH, baseRefName: "main", title },
     ]);
     expect(readOrigin("log", "--format=%s", `main..${BRANCH}`)).toBe(title);
     expect(readOrigin("rev-parse", `${BRANCH}:libdivecomputer`)).toBe(newest);
-    expect(workflowRuns).toEqual([
-      { workflow: "ci.yml", commit: readOrigin("rev-parse", BRANCH) },
-    ]);
+    expect(listTestedCommits()).toEqual([readOrigin("rev-parse", BRANCH)]);
   });
 
   test("lists the new commits in the pull request, oldest first", () => {
@@ -163,7 +163,7 @@ describe.skipIf(process.platform === "win32")("the weekly update", () => {
 
     runUpdate();
 
-    const { pullRequests, workflowRuns } = readGitHub();
+    const { pullRequests } = readGitHub();
     expect(pullRequests).toMatchObject([
       { title: `fix: update libdivecomputer to ${newest.slice(0, 7)}` },
     ]);
@@ -177,11 +177,8 @@ describe.skipIf(process.platform === "win32")("the weekly update", () => {
     );
     // CI runs on the branch alone, so it has to contain the newest main.
     expect(readOrigin("show", `${BRANCH}:README.md`)).toBe("Second version");
-    expect(workflowRuns).toHaveLength(2);
-    expect(workflowRuns[1]).toEqual({
-      workflow: "ci.yml",
-      commit: readOrigin("rev-parse", BRANCH),
-    });
+    expect(listTestedCommits()).toHaveLength(2);
+    expect(listTestedCommits()[1]).toBe(readOrigin("rev-parse", BRANCH));
   });
 
   test("does nothing when the open pull request has the newest commit", () => {
@@ -198,6 +195,41 @@ describe.skipIf(process.platform === "win32")("the weekly update", () => {
       github: readGitHub(),
       commit: readOrigin("rev-parse", BRANCH),
     }).toEqual(before);
+  });
+
+  test.each(["pr create", "workflow run"])(
+    "finishes what is missing after `gh %s` failed",
+    (command) => {
+      commitUpstream("Fix a memory leak");
+      writeGitHub({ ...readGitHub(), failures: [command] });
+      expect(runUpdate).toThrow("HTTP 502");
+
+      runUpdate();
+
+      expect(readGitHub().pullRequests).toHaveLength(1);
+      expect(listTestedCommits()).toEqual([readOrigin("rev-parse", BRANCH)]);
+    },
+  );
+
+  test("describes an open pull request again when main moved to a newer commit", () => {
+    const first = commitUpstream("Add a model", [
+      "Shearwater Peregrine",
+      "Suunto Vyper",
+      "Mares Sirius L",
+    ]);
+    const newest = commitUpstream("Fix a memory leak");
+    runUpdate();
+    git(`${dir}/maintainer/libdivecomputer`, "fetch", "--quiet");
+    git(`${dir}/maintainer/libdivecomputer`, "checkout", "--quiet", first);
+    git(`${dir}/maintainer`, "add", "libdivecomputer");
+    commitAsMaintainer("main", "README.md", "Second version");
+
+    runUpdate();
+
+    const { title, body } = readGitHub().pullRequests[0]!;
+    expect(title).toBe(`fix: update libdivecomputer to ${newest.slice(0, 7)}`);
+    expect(body).toContain("Fix a memory leak");
+    expect(body).not.toContain("Add a model");
   });
 
   test("starts from main again after a pull request was closed", () => {
@@ -303,6 +335,13 @@ function listBranches(): string[] {
 /** Runs a Git command in this repository on GitHub. */
 function readOrigin(...args: string[]): string {
   return git(`${dir}/origin.git`, ...args);
+}
+
+/** Returns the commits that CI was started on, without runs that wait for approval. */
+function listTestedCommits(): string[] {
+  return readGitHub()
+    .workflowRuns.filter(({ conclusion }) => conclusion !== "action_required")
+    .map(({ commit }) => commit);
 }
 
 function readGitHub(): GitHubState {
