@@ -13,7 +13,7 @@ export default defineConfig(
   ]),
   js.configs.recommended,
   {
-    files: ["scripts/**/*.mjs"],
+    files: ["scripts/**/*.mjs", "test/scripts/*.mjs"],
     languageOptions: {
       globals: { Buffer: "readonly", console: "readonly", fetch: "readonly" },
     },
