@@ -3,7 +3,8 @@
 // ParserImports in src/wasm/libdivecomputer.d.ts.
 //
 // The WebAssembly code waits for the promise that an `__async: "auto"` function
-// returns, with JSPI as well as with Asyncify.
+// returns, with JSPI as well as with Asyncify. The build for the worker bridge
+// ignores that setting, because its functions only return when they are done.
 addToLibrary({
   dcw_set_timeout: (timeout) => Module["imports"].setTimeout(timeout),
   dcw_read__async: "auto",

@@ -1,6 +1,7 @@
 import { asyncifyBridge } from "../src/bridges/asyncify.js";
 import type { Bridge } from "../src/bridges/bridge.js";
 import { jspiBridge } from "../src/bridges/jspi.js";
+import { workerBridge } from "../src/bridges/worker.js";
 import { downloadThrough } from "../src/download.js";
 import {
   listModels,
@@ -33,6 +34,7 @@ const LIBRARY_SUPPORT: Record<TransportSupport["librarySupport"], string> = {
 const BRIDGES: Record<string, Bridge> = {
   JSPI: jspiBridge,
   Asyncify: asyncifyBridge,
+  Worker: workerBridge,
 };
 
 const status = document.querySelector("#status")!;

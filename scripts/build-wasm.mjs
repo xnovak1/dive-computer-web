@@ -102,6 +102,8 @@ await runInParallel([
       "-sASYNCIFY",
       "-sASYNCIFY_STACK_SIZE=65536",
     ]),
+  // The page also loads this build, to parse dives.
+  () => link("libdivecomputer-worker", ["-sENVIRONMENT=web,worker"]),
 ]);
 
 /**
@@ -118,6 +120,7 @@ function link(name, bridgeFlags) {
     "-sENVIRONMENT=web",
     "-sSINGLE_FILE=0",
     "-sALLOW_MEMORY_GROWTH",
+    // Last, because they can replace the settings above.
     ...bridgeFlags,
     "--js-library=wasm/imports.js",
     `-sEXPORTED_FUNCTIONS=${exportedFunctions.join(",")}`,

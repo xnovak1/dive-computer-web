@@ -14,6 +14,20 @@ export function removeJspi(): void {
   });
 }
 
+/**
+ * Makes the page look like one without the headers for cross-origin isolation until
+ * the test has finished.
+ */
+export function removeIsolation(): void {
+  for (const name of ["crossOriginIsolated", "SharedArrayBuffer"]) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name)!;
+    Reflect.deleteProperty(globalThis, name);
+    onTestFinished(() => {
+      Object.defineProperty(globalThis, name, original);
+    });
+  }
+}
+
 export const ALL_DEVICE_APIS: readonly DeviceApi[] = [
   "bluetooth",
   "serial",

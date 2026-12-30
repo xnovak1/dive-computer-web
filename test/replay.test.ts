@@ -291,6 +291,33 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     ]);
   });
 
+  test("a cancel right before a read interrupts it", async () => {
+    const peregrine = new FakePeregrine([]);
+    peregrine.beforeReply = () => false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Cancels as soon as the code that finds the download not cancelled yet has
+    // ended, once the first message has been sent.
+    Object.defineProperty(signal, "aborted", {
+      get() {
+        const aborted = Reflect.get(AbortSignal.prototype, "aborted", signal);
+        if (peregrine.bluetooth.history.length > 1) {
+          queueMicrotask(() => controller.abort());
+        }
+        return aborted;
+      },
+    });
+    const { recording, error } = await recordDownload(peregrine, { signal });
+
+    expect(error).toMatchObject({ name: "AbortError" });
+    // Without the cancel, the read would time out after 3 seconds.
+    expect(durationOf(recording)).toBeLessThan(1500);
+    expect(recording.operations.slice(-2)).toMatchObject([
+      { type: "write", data: CLOSING_MESSAGE },
+      { type: "close" },
+    ]);
+  });
+
   test("a new download works after a cancel", async () => {
     const peregrine = new FakePeregrine([
       createDive("6a000002", 300),
