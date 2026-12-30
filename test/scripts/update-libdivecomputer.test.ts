@@ -34,6 +34,21 @@ interface GitHubState {
   failures?: string[];
 }
 
+/**
+ * A workflow token may not change workflow files. GitHub does not document whether
+ * that includes changes that are already on main, so this assumes that it does.
+ */
+const REFUSE_WORKFLOW_CHANGES = `#!/bin/sh
+[ -n "$GITHUB_ACTIONS" ] || exit 0
+while read -r old new ref; do
+  case "$old$new" in *0000000000000000000000000000000000000000*) continue ;; esac
+  git diff --quiet "$old" "$new" -- .github/workflows || {
+    echo "refusing to allow a GitHub App to create or update workflow" >&2
+    exit 1
+  }
+done
+`;
+
 let dir: string;
 let env: NodeJS.ProcessEnv;
 
@@ -66,6 +81,11 @@ describe.skipIf(process.platform === "win32")("the weekly update", () => {
     commitUpstream("Initial import", ["Shearwater Peregrine", "Suunto Vyper"]);
 
     git(dir, "init", "--quiet", "--bare", "origin.git");
+    writeFileSync(
+      `${dir}/origin.git/hooks/pre-receive`,
+      REFUSE_WORKFLOW_CHANGES,
+    );
+    chmodSync(`${dir}/origin.git/hooks/pre-receive`, 0o755);
     git(dir, "clone", "--quiet", "origin.git", "maintainer");
     git(
       `${dir}/maintainer`,
@@ -252,6 +272,34 @@ describe.skipIf(process.platform === "win32")("the weekly update", () => {
     );
   });
 
+  test("updates an open pull request without main when main changed a workflow", () => {
+    commitUpstream("Fix a memory leak");
+    runUpdate();
+    commitAsMaintainer("main", ".github/workflows/ci.yml", "Second version");
+    const newest = commitUpstream("Accept a dive without profile data");
+
+    runUpdate();
+
+    expect(readOrigin("rev-parse", `${BRANCH}:libdivecomputer`)).toBe(newest);
+    expect(listTestedCommits()[1]).toBe(readOrigin("rev-parse", BRANCH));
+  });
+
+  test("starts from main again when main changed a workflow since a pull request was closed", () => {
+    commitUpstream("Fix a memory leak");
+    runUpdate();
+    const { pullRequests, workflowRuns } = readGitHub();
+    pullRequests[0]!.state = "CLOSED";
+    writeGitHub({ pullRequests, workflowRuns });
+    commitAsMaintainer("main", ".github/workflows/ci.yml", "Second version");
+
+    runUpdate();
+
+    expect(readGitHub().pullRequests).toHaveLength(2);
+    expect(readOrigin("show", `${BRANCH}:.github/workflows/ci.yml`)).toBe(
+      "Second version",
+    );
+  });
+
   test("ignores a pull request from a fork with the same branch name", () => {
     const fork: PullRequest = {
       number: 1,
@@ -286,7 +334,7 @@ function runUpdate() {
   );
   execFileSync(process.execPath, [SCRIPT], {
     cwd: `${dir}/checkout`,
-    env,
+    env: { ...env, GITHUB_ACTIONS: "true" },
     stdio: "pipe",
   });
 }
@@ -317,6 +365,7 @@ function commitAsMaintainer(branch: string, file: string, content: string) {
     git(repository, "fetch", "--quiet", "origin");
     git(repository, "checkout", "--quiet", "-B", branch, `origin/${branch}`);
   }
+  mkdirSync(path.dirname(`${repository}/${file}`), { recursive: true });
   writeFileSync(`${repository}/${file}`, content);
   git(repository, "add", file);
   git(repository, "commit", "--quiet", "-m", `Change ${file}`);

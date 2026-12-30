@@ -33,8 +33,13 @@ if (git("-C", SUBMODULE, "rev-list", `${pinned}..${newest}`) === "") {
 function createBranch(title) {
   git("checkout", "--quiet", "-B", BRANCH, "origin/main");
   commitUpdate(title);
-  // Replaces what a closed pull request may have left behind.
-  git("push", "--quiet", "--force", "origin", BRANCH);
+  // A closed pull request may have left its branch behind. It is deleted instead of
+  // overwritten, because a workflow token may not be allowed to push the workflow
+  // files that changed on main since then to an existing branch.
+  if (git("ls-remote", "origin", `refs/heads/${BRANCH}`) !== "") {
+    git("push", "--quiet", "origin", "--delete", BRANCH);
+  }
+  git("push", "--quiet", "origin", BRANCH);
 }
 
 /**
@@ -46,8 +51,17 @@ function updateBranch(title) {
   git("fetch", "--quiet", "origin", `+${BRANCH}:refs/remotes/${remoteBranch}`);
   git("checkout", "--quiet", "-B", BRANCH, remoteBranch);
   if (git("rev-parse", `${remoteBranch}:${SUBMODULE}`) === newest) return;
-  // CI runs on the branch alone, so it also needs the newest main.
-  git("merge", "--quiet", "--no-edit", "origin/main");
+  // CI runs on the branch alone, so it also needs the newest main. But a workflow
+  // token may not be allowed to push the workflow files that changed there.
+  const changedWorkflows = git(
+    ...["diff", "--name-only", `${remoteBranch}...origin/main`],
+    ...["--", ".github/workflows"],
+  );
+  if (changedWorkflows === "") {
+    git("merge", "--quiet", "--no-edit", "origin/main");
+  } else {
+    console.log("Not merging main, because workflow files changed there.");
+  }
   commitUpdate(title);
   git("push", "--quiet", "origin", BRANCH);
 }
