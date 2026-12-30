@@ -1,5 +1,5 @@
 import type { Bridge } from "./bridge.js";
-import { answerCalls, loadForDownload } from "./calls.js";
+import { createCallAnswers, loadForDownload } from "./calls.js";
 
 /**
  * Creates a bridge from a build that suspends the WebAssembly code while a
@@ -12,7 +12,7 @@ export function createSuspendingBridge(build: Omit<Bridge, "prepare">): Bridge {
       const start = await loadForDownload(build.loadLibdivecomputer, model);
       return {
         async run(request) {
-          const { calls, checkStatus } = answerCalls(request);
+          const { calls, checkStatus } = createCallAnswers(request);
           checkStatus(await start(calls, request.transport.type));
         },
         // Garbage collection releases everything.

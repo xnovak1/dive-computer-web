@@ -112,8 +112,8 @@ function copyBytes(lib: LibdivecomputerModule, data: Pointer, size: number) {
   return lib.HEAPU8.slice(data, data + size);
 }
 
-/** Answers the calls of one download with its transport and callbacks. */
-export function answerCalls(request: DownloadRequest) {
+/** Creates what answers the calls of one download, from its transport and callbacks. */
+export function createCallAnswers(request: DownloadRequest) {
   const { transport } = request;
   /**
    * The first failure behind each status, to explain the final one. After a lost

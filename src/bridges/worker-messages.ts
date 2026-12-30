@@ -7,7 +7,7 @@ export type WorkerCommand =
   | { type: "prepare"; model: Model }
   | { type: "download"; transport: Transport };
 
-/** Sent by the worker, which goes on without waiting. */
+/** Sent by the worker, which only waits after a question. */
 export type WorkerMessage =
   /** The status is a dc_status_t, and only matters for a download. */
   | { type: "done"; status: number }

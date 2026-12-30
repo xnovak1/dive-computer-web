@@ -205,7 +205,7 @@ The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify brid
 The worker bridge needs no suspending at all, because libdivecomputer may block inside a web worker. Its `.wasm` file is as small as that of the JSPI bridge, but the bridge has other costs:
 
 - **The page has to be cross-origin isolated**, because browsers only share memory between threads on such a page. That takes the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which `npm run demo` and the tests send. Without them, a download with this bridge fails with an error that names them.
-- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. The worker sends it a message for each read and write, and blocks until the answer is in the shared memory.
+- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write and sleep, and each time libdivecomputer checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
 - **Each download starts its own worker**, which ends with the download, also after a cancel or a failure. If the page itself fails because of a bug, Chrome takes 2 seconds to end a blocked worker.
 - **The build is loaded twice**, in the worker for the download and in the page for parsing the dives.
 

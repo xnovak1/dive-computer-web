@@ -2,7 +2,7 @@ import { DC_STATUS } from "../libdivecomputer.js";
 import type { Model } from "../models.js";
 import createLibdivecomputer from "../wasm/libdivecomputer-worker.js";
 import type { Bridge, PreparedDownload } from "./bridge.js";
-import { answerCalls, type DownloadCalls } from "./calls.js";
+import { createCallAnswers, type DownloadCalls } from "./calls.js";
 import {
   answer,
   type AnswerSlot,
@@ -43,20 +43,22 @@ async function prepare(model: Model): Promise<PreparedDownload> {
     type: "module",
   });
   try {
-    await execute(worker, { type: "prepare", model });
+    await sendCommand(worker, { type: "prepare", model });
   } catch (error) {
     worker.terminate();
     throw error;
   }
   return {
     async run(request) {
-      const { calls, checkStatus } = answerCalls(request);
+      const { calls, checkStatus } = createCallAnswers(request);
       const command = {
         type: "download",
         transport: request.transport.type,
       } as const;
       try {
-        checkStatus(await execute(worker, command, createCallHandler(calls)));
+        checkStatus(
+          await sendCommand(worker, command, createCallHandler(calls)),
+        );
       } finally {
         worker.terminate();
       }
@@ -65,8 +67,8 @@ async function prepare(model: Model): Promise<PreparedDownload> {
   };
 }
 
-/** Lets the worker execute a command, and returns the status it ends with. */
-function execute(
+/** Sends the worker a command, and returns the status that it ends with. */
+function sendCommand(
   worker: Worker,
   command: WorkerCommand,
   onCall?: (call: WorkerCall) => Promise<void>,
