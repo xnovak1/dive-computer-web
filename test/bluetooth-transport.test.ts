@@ -125,7 +125,7 @@ test("discards queued packets on request", async () => {
   transport.setTimeout(20);
   bluetooth.notify(fromHex("0100aa"));
 
-  transport.purgeInput();
+  await transport.purgeInput();
 
   await expect(transport.read(MAX_SIZE)).rejects.toMatchObject({
     reason: "timeout",

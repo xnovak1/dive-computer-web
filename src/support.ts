@@ -4,6 +4,7 @@ import type { Model, Transport } from "./models.js";
 import type { ChosenDiveComputer } from "./transport.js";
 import { findBluetoothService } from "./transports/bluetooth-services.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
+import { chooseSerial } from "./transports/serial.js";
 import { findUsbHidIds } from "./transports/usbhid-ids.js";
 import { chooseUsbHid } from "./transports/usbhid.js";
 
@@ -62,7 +63,8 @@ const TRANSPORT_DETAILS: Readonly<Record<Transport, TransportDetails>> = {
     name: "serial",
     deviceApiName: "Web Serial",
     deviceApi: "serial",
-    librarySupport: "none",
+    librarySupport: "experimental",
+    choose: chooseSerial,
   },
   usbhid: {
     name: "USB HID",
@@ -132,18 +134,31 @@ type Selection =
     }
   | { obstacle: Obstacle; message: string };
 
-/** Selects the transport for a download from the model, or tells why there is none. */
-function selectTransport(model: Model): Selection {
-  const available = TRANSPORTS.map((transport) => ({
-    transport,
-    ...TRANSPORT_DETAILS[transport],
-  })).filter((details) => details.librarySupport !== "none");
-  const usable = available.filter(
+/**
+ * Finds the transports over which this library can reach the model, the preferred one
+ * first. Each also needs a browser with its device API.
+ */
+export function findUsableTransports(model: Model) {
+  return listAvailableTransports().filter(
     ({ transport, canReach }) =>
       model.transports.includes(transport) && (canReach?.(model) ?? true),
   );
+}
+
+function listAvailableTransports() {
+  return TRANSPORTS.map((transport) => ({
+    transport,
+    ...TRANSPORT_DETAILS[transport],
+  })).filter((details) => details.librarySupport !== "none");
+}
+
+/** Selects the transport for a download from the model, or tells why there is none. */
+function selectTransport(model: Model): Selection {
+  const usable = findUsableTransports(model);
   if (usable.length === 0) {
-    const names = available.map(({ name }) => name).join(" or ");
+    const names = listAvailableTransports()
+      .map(({ name }) => name)
+      .join(" or ");
     return {
       obstacle: "unsupportedTransport",
       message: `${names} is not available for the ${model.vendor} ${model.product}`,

@@ -10,8 +10,13 @@ import {
   TRANSPORT_BITS,
   type LoadLibdivecomputer,
 } from "../libdivecomputer.js";
+import { DiveComputerError } from "../errors.js";
 import type { Model, Transport } from "../models.js";
-import { TransportError } from "../transport.js";
+import {
+  TransportError,
+  type SerialSettings,
+  type SerialSignals,
+} from "../transport.js";
 import type {
   LibdivecomputerModule,
   Pointer,
@@ -20,6 +25,13 @@ import type { DownloadRequest } from "./bridge.js";
 
 /** The bit of dc_direction_t for received bytes. */
 const DC_DIRECTION_INPUT = 1;
+
+/** What the values of dc_parity_t stand for, as far as Web Serial has them. */
+const PARITIES = ["none", "odd", "even"] as const;
+/** What the values of dc_stopbits_t stand for. Web Serial has no 1.5 stop bits. */
+const STOP_BITS = [1, undefined, 2] as const;
+/** What the values of dc_flowcontrol_t stand for, as far as Web Serial has them. */
+const FLOW_CONTROLS = ["none", "hardware"] as const;
 
 const FAILURE_STATUS: Readonly<Record<TransportError["reason"], number>> = {
   timeout: DC_STATUS.TIMEOUT,
@@ -38,13 +50,21 @@ export interface DownloadCalls extends Pick<
   DownloadRequest,
   "onDive" | "onProgress" | "isCancelled"
 > {
+  /** Does nothing if the transport is not a serial line. */
+  configure(settings: SerialSettings): Status;
+  /** Does nothing if the transport is not a serial line. */
+  setSignals(signals: SerialSignals): Status;
+  poll(milliseconds: number): Status;
   setTimeout(milliseconds: number): void;
-  /** Hands over at most `size` bytes before it returns a success. */
+  /**
+   * Hands over at most `size` bytes before it returns. A failure can come with some
+   * too, which tell libdivecomputer that a reply was cut off.
+   */
   read(size: number, onBytes: (bytes: Uint8Array) => void): Status;
   write(data: Uint8Array<ArrayBuffer>): Status;
   sleep(milliseconds: number): Status;
   /** Takes a dc_direction_t. */
-  purge(direction: number): void;
+  purge(direction: number): Status;
   /** Returns the id of the dive, or no bytes to download every dive. */
   findDiveToStopAt(details: DiveComputerDetails, maxIdSize: number): Uint8Array;
 }
@@ -64,6 +84,20 @@ export async function loadForDownload(
   let calls!: DownloadCalls;
 
   const lib = await load({
+    configure(baudRate, dataBits, parity, stopBits, flowControl) {
+      const settings = readSettings(
+        baudRate,
+        dataBits,
+        parity,
+        stopBits,
+        flowControl,
+      );
+      return settings ? calls.configure(settings) : DC_STATUS.UNSUPPORTED;
+    },
+    setBreak: (value) => calls.setSignals({ break: value !== 0 }),
+    setDtr: (value) => calls.setSignals({ dataTerminalReady: value !== 0 }),
+    setRts: (value) => calls.setSignals({ requestToSend: value !== 0 }),
+    poll: (milliseconds) => calls.poll(milliseconds),
     setTimeout(milliseconds) {
       calls.setTimeout(milliseconds);
       return DC_STATUS.SUCCESS;
@@ -75,10 +109,7 @@ export async function loadForDownload(
       }),
     write: (data, size) => calls.write(copyBytes(lib, data, size)),
     sleep: (milliseconds) => calls.sleep(milliseconds),
-    purge(direction) {
-      calls.purge(direction);
-      return DC_STATUS.SUCCESS;
-    },
+    purge: (direction) => calls.purge(direction),
     onDive: (data, size, id, idSize) =>
       calls.onDive({
         id: toHex(copyBytes(lib, id, idSize)),
@@ -108,6 +139,27 @@ export async function loadForDownload(
   };
 }
 
+/** Returns undefined for settings that Web Serial does not have. No driver uses any. */
+function readSettings(
+  baudRate: number,
+  dataBits: number,
+  parityValue: number,
+  stopBitsValue: number,
+  flowControlValue: number,
+): SerialSettings | undefined {
+  const parity = PARITIES[parityValue];
+  const stopBits = STOP_BITS[stopBitsValue];
+  const flowControl = FLOW_CONTROLS[flowControlValue];
+  if (
+    (dataBits !== 7 && dataBits !== 8) ||
+    !parity ||
+    !stopBits ||
+    !flowControl
+  )
+    return undefined;
+  return { baudRate, dataBits, parity, stopBits, flowControl };
+}
+
 function copyBytes(lib: LibdivecomputerModule, data: Pointer, size: number) {
   return lib.HEAPU8.slice(data, data + size);
 }
@@ -115,6 +167,7 @@ function copyBytes(lib: LibdivecomputerModule, data: Pointer, size: number) {
 /** Creates what answers the calls of one download, from its transport and callbacks. */
 export function createCallAnswers(request: DownloadRequest) {
   const { transport } = request;
+  const { serial } = transport;
   /**
    * The first failure behind each status, to explain the final one. After a lost
    * connection, the closing message fails too.
@@ -136,10 +189,21 @@ export function createCallAnswers(request: DownloadRequest) {
   }
 
   const calls: DownloadCalls = {
+    configure: (settings) =>
+      serial ? toStatus(() => serial.configure(settings)) : DC_STATUS.SUCCESS,
+    setSignals: (signals) =>
+      serial ? toStatus(() => serial.setSignals(signals)) : DC_STATUS.SUCCESS,
+    poll: (milliseconds) =>
+      serial
+        ? toStatus(() => serial.poll(milliseconds))
+        : DC_STATUS.UNSUPPORTED,
     setTimeout: (milliseconds) => transport.setTimeout(milliseconds),
     read: (size, onBytes) =>
       toStatus(async () => {
-        const bytes = await transport.read(size);
+        const bytes = await transport.read(size).catch((error: unknown) => {
+          if (error instanceof TransportError) onBytes(error.received);
+          throw error;
+        });
         // Cutting a packet short would lose data without anyone noticing.
         if (bytes.length > size) return DC_STATUS.PROTOCOL;
         onBytes(bytes);
@@ -147,9 +211,11 @@ export function createCallAnswers(request: DownloadRequest) {
       }),
     write: (data) => toStatus(() => transport.write(data)),
     sleep: (milliseconds) => toStatus(() => transport.sleep(milliseconds)),
-    purge(direction) {
-      if (direction & DC_DIRECTION_INPUT) transport.purgeInput();
-    },
+    // Nothing ever waits to be sent, because a write only ends when it has been.
+    purge: (direction) =>
+      direction & DC_DIRECTION_INPUT
+        ? toStatus(async () => transport.purgeInput())
+        : DC_STATUS.SUCCESS,
     onDive: (dive) => request.onDive(dive),
     onProgress: (fraction) => request.onProgress(fraction),
     findDiveToStopAt(details, maxIdSize) {
@@ -163,9 +229,11 @@ export function createCallAnswers(request: DownloadRequest) {
     calls,
     /** Throws the error for the final status of the download, unless it is a success. */
     checkStatus: (status: number): void => {
-      if (status !== DC_STATUS.SUCCESS) {
-        throw createDownloadError(status, failures.get(status));
-      }
+      if (status === DC_STATUS.SUCCESS) return;
+      const failure = failures.get(status);
+      // A serial port is only opened when libdivecomputer sets it up.
+      if (failure instanceof DiveComputerError) throw failure;
+      throw createDownloadError(status, failure);
     },
   };
 }

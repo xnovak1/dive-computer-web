@@ -14,6 +14,7 @@ const NULL_POINTER = 0;
 export const DC_STATUS = {
   SUCCESS: 0,
   DONE: 1,
+  UNSUPPORTED: -1,
   IO: -6,
   TIMEOUT: -7,
   PROTOCOL: -8,
@@ -30,7 +31,7 @@ export const TRANSPORT_BITS: Readonly<Record<Transport, number>> = {
 };
 
 const STATUS_NAMES: Readonly<Record<number, string>> = {
-  [-1]: "unsupported operation",
+  [DC_STATUS.UNSUPPORTED]: "unsupported operation",
   [-2]: "invalid arguments",
   [-3]: "out of memory",
   [-4]: "no device found",

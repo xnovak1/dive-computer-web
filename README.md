@@ -145,7 +145,7 @@ for (const { transport, browserSupport, librarySupport } of listTransports()) {
 | Transport | What it is           | Device API    | `librarySupport` |
 | --------- | -------------------- | ------------- | ---------------- |
 | `ble`     | Bluetooth Low Energy | Web Bluetooth | `"full"`         |
-| `serial`  | Serial               | Web Serial    | `"none"`         |
+| `serial`  | Serial               | Web Serial    | `"experimental"` |
 | `usbhid`  | USB HID              | WebHID        | `"experimental"` |
 | `usb`     | USB                  | WebUSB        | `"none"`         |
 
@@ -156,9 +156,23 @@ In a browser without JSPI nothing works, whatever its device APIs. `listModels` 
 So far it can attempt models over these transports:
 
 - **Bluetooth:** Shearwater models only.
+- **Serial, experimental:** all models with this transport, such as the Suunto Vyper and the Mares Puck. See [below](#serial-models).
 - **USB HID, experimental:** the Suunto and Scubapro models with this transport, such as the Suunto EON Steel and the Scubapro G2. It follows libdivecomputer's code, but has never been tested with a real dive computer. The browser's device picker shows every such model of the chosen vendor that is plugged in. On Linux, the user also needs permission to use the device, usually through a udev rule. Without it, the download fails with `connectionFailed`.
 
 It needs a browser with the device API for the transport and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
+
+A model with several transports uses Bluetooth if it can, then serial, then USB HID. For example, the Heinrichs Weikamp OSTC 4 uses serial, because its Bluetooth service is not known to this library yet.
+
+#### Serial models
+
+The serial transport follows libdivecomputer's code, but has never been tested with a real dive computer.
+
+- **The device picker shows every serial port** of the computer, because libdivecomputer does not know which cables belong to a model. The diver has to know which one it is.
+- **`connectionFailed`** often means that another program is using the port. On Linux, it can also mean that the user may not use serial ports, which usually takes membership of the group `dialout` or `uucp`.
+- **The serial settings can only be changed by opening the port again,** which is a limit of Web Serial. A few models need that during a download, such as the Suunto D9 and the Cressi Edy. DTR and RTS are then off for a moment, which can cut the power of the cable, and anything that arrives meanwhile is lost. The library waits 100 ms afterwards, which is an estimate. If a download from such a model fails, this is the first thing to suspect.
+- **What Web Serial does not have:** 5 or 6 data bits, 1.5 stop bits, mark and space parity, and XON/XOFF flow control. No driver in libdivecomputer uses them.
+
+A [recording](#recordings) of a download helps a lot, also if the download fails.
 
 ## Development
 
@@ -222,13 +236,13 @@ The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify brid
 The worker bridge needs no suspending at all, because libdivecomputer may block inside a web worker. Its `.wasm` file is as small as that of the JSPI bridge, but the bridge has other costs:
 
 - **The page has to be cross-origin isolated**, because browsers only share memory between threads on such a page. That takes the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which `npm run demo` and the tests send. Without them, a download with this bridge fails with an error that names them.
-- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write and sleep, and each time libdivecomputer checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
+- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write, sleep and change of a serial port, and each time libdivecomputer checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
 - **Each download starts its own worker**, which ends with the download, also after a cancel or a failure. If the page itself fails because of a bug, Chrome takes 2 seconds to end a blocked worker.
 - **The build is loaded twice**, in the worker for the download and in the page for parsing the dives.
 
 ### Recordings
 
-The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
+The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one. Over serial, it also contains the settings and signals of the port, and what arrived before a timeout.
 
 To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
 

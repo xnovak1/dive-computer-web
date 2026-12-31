@@ -5,6 +5,8 @@ import {
   TransportError,
   type ChooseDiveComputer,
   type OpenTransport,
+  type SerialSettings,
+  type SerialSignals,
 } from "./transport.js";
 
 /** The version of the format below. Raise it with every incompatible change. */
@@ -29,7 +31,10 @@ export interface Recording {
    * same limit. Absent if there was none.
    */
   maxDives?: number;
-  /** Every read and write in order, and the end of the connection. */
+  /**
+   * Every read and write in order, what else was done with a serial line, and the end
+   * of the connection.
+   */
   operations: RecordedOperation[];
 }
 
@@ -38,16 +43,18 @@ export interface Recording {
  * failure of the next read or write, because the transport reports it there.
  */
 export interface RecordedOperation {
-  type: "read" | "write" | "close";
+  type: "read" | "write" | "close" | "configure" | "setSignals" | "poll";
   /** When the call was made, in milliseconds since the connection was opened. */
   start: number;
   /** When the call ended, in milliseconds since the connection was opened. */
   end: number;
   /**
    * The received or sent bytes in hexadecimal. Absent if nothing was received,
-   * but present for a write that failed.
+   * but present for a write that failed, and for a read that failed after some bytes.
    */
   data?: string;
+  /** What a serial line was set to, for "configure" and "setSignals". */
+  settings?: SerialSettings | SerialSignals;
   /**
    * Why the operation failed. Absent if it succeeded. A download that was
    * cancelled between two reads only shows up as an early end of the session.
@@ -97,13 +104,14 @@ function recordTransport(
   recording: Recording,
   onRecording: (recording: Recording) => void,
 ): OpenTransport {
+  const { serial } = transport;
   const opened = performance.now();
   /** Browsers measure time in steps of 0.1 ms at best. */
   const elapsed = () => Math.round((performance.now() - opened) * 10) / 10;
 
   /** Performs an operation and records when and how it ended. */
   async function perform<T>(
-    details: Pick<RecordedOperation, "type" | "data">,
+    details: Pick<RecordedOperation, "type" | "data" | "settings">,
     action: (operation: RecordedOperation) => Promise<T>,
   ): Promise<T> {
     const start = elapsed();
@@ -125,9 +133,16 @@ function recordTransport(
     setTimeout: (milliseconds) => transport.setTimeout(milliseconds),
     read: (size) =>
       perform({ type: "read" }, async (operation) => {
-        const bytes = await transport.read(size);
-        operation.data = toHex(bytes);
-        return bytes;
+        try {
+          const bytes = await transport.read(size);
+          operation.data = toHex(bytes);
+          return bytes;
+        } catch (error) {
+          if (error instanceof TransportError && error.received.length > 0) {
+            operation.data = toHex(error.received);
+          }
+          throw error;
+        }
       }),
     cancelRead: () => transport.cancelRead(),
     write: (data) =>
@@ -140,5 +155,17 @@ function recordTransport(
       perform({ type: "close" }, () => transport.close()).finally(() =>
         onRecording(recording),
       ),
+    serial: serial && {
+      configure: (settings) =>
+        perform({ type: "configure", settings }, () =>
+          serial.configure(settings),
+        ),
+      setSignals: (signals) =>
+        perform({ type: "setSignals", settings: signals }, () =>
+          serial.setSignals(signals),
+        ),
+      poll: (milliseconds) =>
+        perform({ type: "poll" }, () => serial.poll(milliseconds)),
+    },
   };
 }

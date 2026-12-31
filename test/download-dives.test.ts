@@ -448,7 +448,7 @@ const ALL_FAILURES: (Failure & { model?: Model })[] = [
   {
     code: "unsupportedTransport",
     cause: () => {},
-    model: { vendor: "Suunto", product: "Vyper", transports: ["serial"] },
+    model: { vendor: "Uwatec", product: "Smart Pro", transports: [] },
   },
   {
     code: "noDiveComputerChosen",

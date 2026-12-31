@@ -145,7 +145,7 @@ test("discards queued reports on request", async () => {
   transport.setTimeout(20);
   hid.send(0, fromHex("0101"));
 
-  transport.purgeInput();
+  await transport.purgeInput();
 
   await expect(transport.read(MAX_SIZE)).rejects.toMatchObject({
     reason: "timeout",

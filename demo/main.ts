@@ -14,7 +14,7 @@ import {
   type TransportSupport,
 } from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
-import { chooseDiveComputer } from "../src/support.js";
+import { chooseDiveComputer, findUsableTransports } from "../src/support.js";
 import { createDiveItem } from "./dive-item.js";
 import { describeError, ERROR_MESSAGES } from "./error-message.js";
 
@@ -105,19 +105,15 @@ function describeStatus({ verified, obstacle }: ListedModel): string {
 }
 
 /** Says why the model cannot be used in this browser. */
-function explainObstacle({ obstacle, transports }: ListedModel): string {
-  if (obstacle === "unsupportedTransport") {
+function explainObstacle(model: ListedModel): string {
+  if (model.obstacle === "unsupportedTransport") {
     return "This library cannot connect to it, in any browser";
   }
-  const missing = listTransports()
-    .filter(
-      ({ transport, browserSupport, librarySupport }) =>
-        transports.includes(transport) &&
-        !browserSupport &&
-        librarySupport !== "none",
-    )
-    .map(({ transport }) => TRANSPORT_NAMES[transport]);
-  return `This browser lacks ${missing.join(" and ")}`;
+  // The browser has none of these. Any of them would do.
+  const missing = findUsableTransports(model).map(
+    ({ transport }) => TRANSPORT_NAMES[transport],
+  );
+  return `This browser lacks ${missing.join(" or ")}`;
 }
 
 function createTransportRow(support: TransportSupport): HTMLTableRowElement {
@@ -162,7 +158,7 @@ async function download(model: Model): Promise<void> {
     signal: controller.signal,
     onProgress: (fraction) => (progressBar.value = fraction),
     onDiveComputer: (details) =>
-      (diveComputerText.textContent = describeDiveComputer(details)),
+      (diveComputerText.textContent = describeDiveComputer(details, model)),
   };
   try {
     const bridge = BRIDGES[bridgeSelect.value]!;
@@ -192,17 +188,25 @@ async function download(model: Model): Promise<void> {
   }
 }
 
-function describeDiveComputer(details: DiveComputerDetails): string {
+function describeDiveComputer(
+  details: DiveComputerDetails,
+  chosen: Model,
+): string {
   const { model, serialNumber, firmware } = details;
   return [
     model ? `${model.vendor} ${model.product}` : "Unknown model",
-    // The way Shearwater sends it. No other models can be attempted yet.
     serialNumber !== undefined &&
-      `serial number ${serialNumber.toString(16).toUpperCase().padStart(8, "0")}`,
+      `serial number ${formatSerialNumber(serialNumber, model ?? chosen)}`,
     firmware !== undefined && `firmware ${firmware}`,
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** Shearwater shows its serial numbers in hexadecimal, unlike the others. */
+function formatSerialNumber(serialNumber: number, { vendor }: Model): string {
+  if (vendor !== "Shearwater") return String(serialNumber);
+  return serialNumber.toString(16).toUpperCase().padStart(8, "0");
 }
 
 /** Downloads the dives, and offers the recording at the end. */

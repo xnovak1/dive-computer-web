@@ -11,8 +11,9 @@ export interface OpenTransport {
   /**
    * Waits for bytes from the dive computer. Over Bluetooth and USB HID, one read
    * returns exactly one received packet or report, whatever its size. A USB HID
-   * report starts with its number, if it has one. Rejects with a `TransportError`
-   * after a timeout, when the connection is lost or when it is cancelled.
+   * report starts with its number, if it has one. Over serial, a read returns
+   * exactly as many bytes as asked for. Rejects with a `TransportError` after a
+   * timeout, when the connection is lost or when it is cancelled.
    */
   read(size: number): Promise<Uint8Array>;
   /**
@@ -27,9 +28,41 @@ export interface OpenTransport {
   write(data: Uint8Array<ArrayBuffer>): Promise<void>;
   sleep(milliseconds: number): Promise<void>;
   /** Discards everything received but not yet read. */
-  purgeInput(): void;
+  purgeInput(): void | Promise<void>;
   /** Ends the connection. Does nothing if it is already lost. */
   close(): Promise<void>;
+  /** Only there if the transport is a serial line. */
+  readonly serial?: SerialLine | undefined;
+}
+
+/** What libdivecomputer can do with a serial line only. */
+export interface SerialLine {
+  /** Has to come before everything else, because it opens the port. */
+  configure(settings: SerialSettings): Promise<void>;
+  /** Changes the given signals, and leaves the others as they are. */
+  setSignals(signals: SerialSignals): Promise<void>;
+  /**
+   * Waits until there is something to read, and leaves it there. Rejects like a
+   * read, but has its own timeout.
+   */
+  poll(milliseconds: number): Promise<void>;
+}
+
+export interface SerialSettings {
+  baudRate: number;
+  dataBits: 7 | 8;
+  parity: "none" | "odd" | "even";
+  stopBits: 1 | 2;
+  flowControl: "none" | "hardware";
+}
+
+/** What the page puts on the line, besides bytes. */
+export interface SerialSignals {
+  /** DTR. Many cables take their power from it. */
+  dataTerminalReady?: boolean;
+  /** RTS. Some cables use it to switch between sending and receiving. */
+  requestToSend?: boolean;
+  break?: boolean;
 }
 
 /** A dive computer that the diver chose, but that is not connected yet. */
@@ -55,9 +88,15 @@ const FAILURE_MESSAGES = {
 export class TransportError extends Error {
   override readonly name = "TransportError";
   readonly reason: keyof typeof FAILURE_MESSAGES;
+  /** What a serial read received before it failed. It is not delivered again. */
+  readonly received: Uint8Array;
 
-  constructor(reason: keyof typeof FAILURE_MESSAGES, options?: ErrorOptions) {
+  constructor(
+    reason: keyof typeof FAILURE_MESSAGES,
+    options?: ErrorOptions & { received?: Uint8Array },
+  ) {
     super(FAILURE_MESSAGES[reason], options);
     this.reason = reason;
+    this.received = options?.received ?? new Uint8Array();
   }
 }

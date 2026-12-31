@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { downloadDives, listModels } from "../src/index.js";
+import { downloadDives, listModels, listTransports } from "../src/index.js";
 import {
   ALL_DEVICE_APIS,
   offerDeviceApis,
@@ -79,11 +79,11 @@ test.each([
     obstacle: "unsupportedBrowser",
   },
   {
-    title: "a model whose transport the library does not support yet",
+    title: "a serial model in a browser with only the other device APIs",
     vendor: "Suunto",
     product: "Vyper",
-    apis: ALL_DEVICE_APIS,
-    obstacle: "unsupportedTransport",
+    apis: ["bluetooth", "hid", "usb"] as const,
+    obstacle: "unsupportedBrowser",
   },
   {
     title: "a Bluetooth model whose Bluetooth service is not known",
@@ -95,8 +95,8 @@ test.each([
   {
     title:
       "a model that no browser could help with, in one without device APIs",
-    vendor: "Suunto",
-    product: "Vyper",
+    vendor: "Uwatec",
+    product: "Smart Pro",
     apis: [],
     obstacle: "unsupportedTransport",
   },
@@ -120,6 +120,17 @@ test.each([
     });
   },
 );
+
+test("lists no obstacle for a model that only an experimental transport can reach", async () => {
+  offerDeviceApis("serial");
+  expect(listTransports()).toContainEqual({
+    transport: "serial",
+    browserSupport: true,
+    librarySupport: "experimental",
+  });
+
+  expect(await findModel("Suunto", "Vyper")).not.toHaveProperty("obstacle");
+});
 
 test("fails clearly in a browser without JSPI", async () => {
   removeJspi();
