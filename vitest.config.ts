@@ -8,20 +8,34 @@ import { ISOLATION_HEADERS } from "./demo/isolation-headers.js";
 const countWorkers: BrowserCommand<[]> = ({ page }) => page.workers().length;
 
 export default defineConfig({
-  server: { headers: ISOLATION_HEADERS },
   test: {
-    include: ["test/**/*.test.ts"],
-    browser: {
-      enabled: true,
-      headless: true,
-      screenshotFailures: false,
-      // Far from UTC, where CI runs, to show when something wrongly uses the time
-      // zone of the browser (ADR 0006).
-      provider: playwright({
-        contextOptions: { timezoneId: "Asia/Kathmandu" },
-      }),
-      instances: [{ browser: "chromium" }],
-      commands: { countWorkers },
-    },
+    projects: [
+      {
+        server: { headers: ISOLATION_HEADERS },
+        test: {
+          name: "browser",
+          include: ["test/*.test.ts"],
+          browser: {
+            enabled: true,
+            headless: true,
+            screenshotFailures: false,
+            // Far from UTC, where CI runs, to show when something wrongly uses the
+            // time zone of the browser (ADR 0006).
+            provider: playwright({
+              contextOptions: { timezoneId: "Asia/Kathmandu" },
+            }),
+            instances: [{ browser: "chromium" }],
+            commands: { countWorkers },
+          },
+        },
+      },
+      {
+        test: {
+          name: "scripts",
+          include: ["test/scripts/*.test.ts"],
+          environment: "node",
+        },
+      },
+    ],
   },
 });
