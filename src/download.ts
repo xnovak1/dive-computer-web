@@ -246,7 +246,7 @@ async function connect(chosen: ChosenDiveComputer): Promise<OpenTransport> {
   } catch (error) {
     throw new DiveComputerError(
       "connectionFailed",
-      "Could not connect to the dive computer. Bluetooth may have to be restarted on it",
+      "Could not connect to the dive computer. If it uses Bluetooth, that may have to be restarted on it",
       { cause: error },
     );
   }

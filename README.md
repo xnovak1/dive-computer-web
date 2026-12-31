@@ -83,21 +83,21 @@ try {
 }
 ```
 
-| Code                   | What went wrong                                                                                                                               |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unsupportedBrowser`   | The browser lacks Web Bluetooth or JSPI. Web Bluetooth is also missing when the page was not loaded over HTTPS.                               |
-| `unsupportedTransport` | This library cannot connect to the model yet, in any browser.                                                                                 |
-| `noDiveComputerChosen` | The diver closed the device picker, or the browser could not look for dive computers. Only the message of the `cause` says which.             |
-| `connectionFailed`     | The connection could not be opened.                                                                                                           |
-| `connectionLost`       | The connection broke during the download.                                                                                                     |
-| `timeout`              | The dive computer stopped answering.                                                                                                          |
-| `protocolError`        | The dive computer answered in an unexpected way, for example because it is another model.                                                     |
-| `unreadableData`       | The dive computer sent unreadable data, or `parseDive` got unreadable raw dive data. One unreadable dive does not make a whole download fail. |
-| `downloadRunning`      | Another download is still running, which goes on. Only one can run at a time.                                                                 |
+| Code                   | What went wrong                                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unsupportedBrowser`   | The browser lacks JSPI, or the device API for the model, such as Web Bluetooth. Device APIs are also missing when the page was not loaded over HTTPS. |
+| `unsupportedTransport` | This library cannot connect to the model yet, in any browser.                                                                                         |
+| `noDiveComputerChosen` | The diver closed the device picker, or the browser could not look for dive computers. Only the message of the `cause` says which.                     |
+| `connectionFailed`     | The connection could not be opened.                                                                                                                   |
+| `connectionLost`       | The connection broke during the download.                                                                                                             |
+| `timeout`              | The dive computer stopped answering.                                                                                                                  |
+| `protocolError`        | The dive computer answered in an unexpected way, for example because it is another model.                                                             |
+| `unreadableData`       | The dive computer sent unreadable data, or `parseDive` got unreadable raw dive data. One unreadable dive does not make a whole download fail.         |
+| `downloadRunning`      | Another download is still running, which goes on. Only one can run at a time.                                                                         |
 
 - **Cancelling** is not in the list, because it rejects with the reason of the signal, which is an `AbortError` by default.
 - **Any other error** is unexpected, for example when the `.wasm` file could not be loaded.
-- **Trying again** needs no page reload: call `downloadDives` again in a click handler. After `connectionLost` and `connectionFailed`, tell the diver to turn Bluetooth on the dive computer off and on again if it cannot be reached. When the connection breaks, the Peregrine does not notice that the download has ended, and it has refused a new connection after that. Trying again after a lost connection has not been tested with a real dive computer yet.
+- **Trying again** needs no page reload: call `downloadDives` again in a click handler. After `connectionLost` and `connectionFailed`, tell the diver to turn Bluetooth on the dive computer off and on again if it cannot be reached, or to unplug its cable and plug it in again. When the connection breaks, the Peregrine does not notice that the download has ended, and it has refused a new connection after that. Trying again after a lost connection has not been tested with a real dive computer yet.
 
 ### Parsed dives
 
@@ -146,14 +146,19 @@ for (const { transport, browserSupport, librarySupport } of listTransports()) {
 | --------- | -------------------- | ------------- | ---------------- |
 | `ble`     | Bluetooth Low Energy | Web Bluetooth | `"full"`         |
 | `serial`  | Serial               | Web Serial    | `"none"`         |
-| `usbhid`  | USB HID              | WebHID        | `"none"`         |
+| `usbhid`  | USB HID              | WebHID        | `"experimental"` |
 | `usb`     | USB                  | WebUSB        | `"none"`         |
 
 In a browser without JSPI nothing works, whatever its device APIs. `listModels` and `listTransports` then fail with `unsupportedBrowser`, like a download.
 
 ### Models
 
-So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
+So far it can attempt models over these transports:
+
+- **Bluetooth:** Shearwater models only.
+- **USB HID, experimental:** the Suunto and Scubapro models with this transport, such as the Suunto EON Steel and the Scubapro G2. It follows libdivecomputer's code, but has never been tested with a real dive computer. The browser's device picker shows every such model of the chosen vendor that is plugged in. On Linux, the user also needs permission to use the device, usually through a udev rule. Without it, the download fails with `connectionFailed`.
+
+It needs a browser with the device API for the transport and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
 
 ## Development
 
@@ -189,6 +194,7 @@ npm run build:wasm
 Every Monday, the "Update libdivecomputer" workflow checks whether libdivecomputer's main branch has new commits. If it has, it opens a pull request that updates the pinned commit and lists the new commits and the added or removed models. To check at any other time, start the workflow by hand on the Actions page.
 
 - **Merging:** review the pull request and merge it by hand. Its title starts with `fix:`, or with `feat:` if models were added, so that the merge leads to a new version once publishing is on.
+- **If the test of the USB IDs fails,** libdivecomputer knows other USB HID devices than before. Copy the change to `src/transports/usbhid-ids.ts`.
 - **While it is open,** the next run updates it instead of opening another one. Commits that you pushed to its branch are kept, but changes to its title and description are not. It also merges `main` into the branch, unless a workflow file changed there, which a workflow may not be allowed to push. In that case, use "Update branch" on the pull request.
 - **If you close it without merging,** the next run opens a new one, starting from `main`. That also helps when a run fails because `main` cannot be merged into the branch.
 - **CI** runs on the branch, started by the job itself, because GitHub does not start it for pull requests from a workflow. GitHub may also offer to approve waiting workflows, which is not needed for CI.

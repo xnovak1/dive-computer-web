@@ -4,6 +4,8 @@ import type { Model, Transport } from "./models.js";
 import type { ChosenDiveComputer } from "./transport.js";
 import { findBluetoothService } from "./transports/bluetooth-services.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
+import { findUsbHidIds } from "./transports/usbhid-ids.js";
+import { chooseUsbHid } from "./transports/usbhid.js";
 
 /** Whether a transport works, in this browser and in this library. */
 export interface TransportSupport {
@@ -66,7 +68,9 @@ const TRANSPORT_DETAILS: Readonly<Record<Transport, TransportDetails>> = {
     name: "USB HID",
     deviceApiName: "WebHID",
     deviceApi: "hid",
-    librarySupport: "none",
+    librarySupport: "experimental",
+    canReach: (model) => findUsbHidIds(model) !== undefined,
+    choose: chooseUsbHid,
   },
   usb: {
     name: "USB",

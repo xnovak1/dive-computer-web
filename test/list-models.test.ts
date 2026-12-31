@@ -50,6 +50,12 @@ test("lists no obstacle for a model that this browser can download from", async 
   );
 });
 
+test("lists no obstacle for a model with an experimental transport", async () => {
+  offerDeviceApis("hid");
+
+  expect(await findModel("Suunto", "EON Steel")).not.toHaveProperty("obstacle");
+});
+
 test.each([
   {
     title: "a Bluetooth model in a browser without device APIs",
@@ -66,6 +72,13 @@ test.each([
     obstacle: "unsupportedBrowser",
   },
   {
+    title: "a USB HID model in a browser with only the other device APIs",
+    vendor: "Suunto",
+    product: "EON Steel",
+    apis: ["bluetooth", "serial", "usb"] as const,
+    obstacle: "unsupportedBrowser",
+  },
+  {
     title: "a model whose transport the library does not support yet",
     vendor: "Suunto",
     product: "Vyper",
@@ -74,8 +87,8 @@ test.each([
   },
   {
     title: "a Bluetooth model whose Bluetooth service is not known",
-    vendor: "Suunto",
-    product: "EON Steel",
+    vendor: "Aqualung",
+    product: "i330R",
     apis: ALL_DEVICE_APIS,
     obstacle: "unsupportedTransport",
   },

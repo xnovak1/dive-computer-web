@@ -9,10 +9,10 @@ export interface OpenTransport {
   /** Sets how long a read waits. A negative value means forever. */
   setTimeout(milliseconds: number): void;
   /**
-   * Waits for bytes from the dive computer. Over Bluetooth, one read returns
-   * exactly one received packet, whatever its size. Rejects with a
-   * `TransportError` after a timeout, when the connection is lost or when it is
-   * cancelled.
+   * Waits for bytes from the dive computer. Over Bluetooth and USB HID, one read
+   * returns exactly one received packet or report, whatever its size. A USB HID
+   * report starts with its number, if it has one. Rejects with a `TransportError`
+   * after a timeout, when the connection is lost or when it is cancelled.
    */
   read(size: number): Promise<Uint8Array>;
   /**
@@ -20,7 +20,10 @@ export interface OpenTransport {
    * usual, because ending the session can take some.
    */
   cancelRead(): void;
-  /** Sends bytes. The caller may reuse them once the promise settles. */
+  /**
+   * Sends bytes. Over USB HID, they are one report, which starts with its number, or
+   * with zero if it has none. The caller may reuse them once the promise settles.
+   */
   write(data: Uint8Array<ArrayBuffer>): Promise<void>;
   sleep(milliseconds: number): Promise<void>;
   /** Discards everything received but not yet read. */

@@ -126,7 +126,7 @@ export function createDownloadError(status: number, cause?: unknown): Error {
     case DC_STATUS.IO:
       return new DiveComputerError(
         "connectionLost",
-        `The connection to the dive computer was lost. Bluetooth may have to be restarted on the dive computer (${detail})`,
+        `The connection to the dive computer was lost. If it uses Bluetooth, that may have to be restarted on it (${detail})`,
         options,
       );
     case DC_STATUS.TIMEOUT:

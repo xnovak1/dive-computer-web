@@ -9,6 +9,7 @@ import {
   findBluetoothService,
   type BluetoothService,
 } from "./bluetooth-services.js";
+import { PacketQueue } from "./packet-queue.js";
 
 /**
  * How long the dive computer gets to end the connection itself. Web Bluetooth
@@ -110,11 +111,8 @@ class BluetoothTransport implements OpenTransport {
 
   readonly #server: BluetoothRemoteGATTServer;
   readonly #write: BluetoothRemoteGATTCharacteristic;
-  readonly #packets: Uint8Array[] = [];
+  readonly #packets = new PacketQueue();
   readonly #disconnected: Promise<void>;
-  #timeout = -1;
-  /** Lets a waiting read look again for a packet or a lost connection, or fail. */
-  #wake: (failure?: TransportError) => void = () => {};
 
   constructor(
     device: BluetoothDevice,
@@ -129,37 +127,27 @@ class BluetoothTransport implements OpenTransport {
         "gattserverdisconnected",
         () => {
           resolve();
-          this.#wake();
+          this.#packets.disconnect();
         },
         { once: true },
       );
     });
     notify.addEventListener("characteristicvaluechanged", () => {
       const { buffer, byteOffset, byteLength } = notify.value!;
-      this.#packets.push(
-        new Uint8Array(buffer, byteOffset, byteLength).slice(),
-      );
-      this.#wake();
+      this.#packets.add(new Uint8Array(buffer, byteOffset, byteLength).slice());
     });
   }
 
   setTimeout(milliseconds: number): void {
-    this.#timeout = milliseconds;
+    this.#packets.setTimeout(milliseconds);
   }
 
-  async read(): Promise<Uint8Array> {
-    if (this.#packets.length === 0 && this.#server.connected) {
-      await this.#waitForChange();
-    }
-    const packet = this.#packets.shift();
-    if (packet) return packet;
-    throw new TransportError(
-      this.#server.connected ? "timeout" : "disconnected",
-    );
+  read(): Promise<Uint8Array> {
+    return this.#packets.read();
   }
 
   cancelRead(): void {
-    this.#wake(new TransportError("cancelled"));
+    this.#packets.cancelRead();
   }
 
   async write(data: Uint8Array<ArrayBuffer>): Promise<void> {
@@ -176,28 +164,12 @@ class BluetoothTransport implements OpenTransport {
   }
 
   purgeInput(): void {
-    this.#packets.length = 0;
+    this.#packets.clear();
   }
 
   async close(): Promise<void> {
     if (!this.#server.connected) return;
     await Promise.race([this.#disconnected, this.sleep(CLOSE_GRACE_MS)]);
     this.#server.disconnect();
-  }
-
-  /**
-   * Waits until a packet arrives, the connection is lost or time runs out.
-   * Rejects if the read is cancelled.
-   */
-  #waitForChange(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const timer =
-        this.#timeout < 0 ? undefined : setTimeout(resolve, this.#timeout);
-      this.#wake = (failure) => {
-        clearTimeout(timer);
-        if (failure) reject(failure);
-        else resolve();
-      };
-    });
   }
 }
