@@ -60,10 +60,27 @@ export type LoadLibdivecomputer = (
   imports?: DownloadImports | ParserImports,
 ) => Promise<LibdivecomputerModule>;
 
+let wasmUrl: string | undefined;
+
+/**
+ * Sets where to load `libdivecomputer.wasm` from, if it is not next to the
+ * JavaScript of the application. Call it once, before any other function of this
+ * library. A relative URL is relative to the page.
+ *
+ * The file has to come from the same version of this package.
+ */
+export function setWasmUrl(url: string | URL): void {
+  wasmUrl = String(url);
+}
+
 /** Loads the build that is part of the package. */
 export const loadLibdivecomputer: LoadLibdivecomputer = async (imports) => {
   assertBrowserSupport();
-  return createLibdivecomputer(imports && { imports });
+  const url = wasmUrl;
+  return createLibdivecomputer({
+    ...(imports && { imports }),
+    ...(url !== undefined && { locateFile: () => url }),
+  });
 };
 
 /** Returns the libdivecomputer commit that the WebAssembly file was built from. */

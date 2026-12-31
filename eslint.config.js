@@ -10,6 +10,8 @@ export default defineConfig(
     "dist/",
     "libdivecomputer/",
     "src/wasm/*.js",
+    // Has its own dependencies, which are only installed for the test.
+    "test/package/angular-app/",
   ]),
   js.configs.recommended,
   {

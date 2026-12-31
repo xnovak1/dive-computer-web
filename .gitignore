@@ -4,4 +4,5 @@ dist/
 build/
 src/wasm/*.js
 src/wasm/*.wasm
+src/wasm/*.LICENSE.txt
 .claude/worktrees/

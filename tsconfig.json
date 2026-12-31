@@ -11,5 +11,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test", "demo", "*.config.ts"]
+  "include": ["src", "test", "demo", "*.config.ts"],
+  // Has its own dependencies and settings.
+  "exclude": ["test/package/angular-app"]
 }

@@ -1,5 +1,5 @@
 // Compiles the TypeScript sources of the package to dist and copies the build of
-// libdivecomputer for its bridge there.
+// libdivecomputer for its bridge there, with its licence.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -18,7 +18,7 @@ if (status !== 0) {
 }
 
 mkdirSync("dist/wasm", { recursive: true });
-for (const extension of ["d.ts", "js", "wasm"]) {
+for (const extension of ["d.ts", "js", "wasm", "LICENSE.txt"]) {
   const file = `wasm/libdivecomputer.${extension}`;
   copyFileSync(`src/${file}`, `dist/${file}`);
 }

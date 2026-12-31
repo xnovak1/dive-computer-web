@@ -119,4 +119,6 @@ export interface LibdivecomputerModule {
 export default function createLibdivecomputer(options?: {
   /** Only needed for downloading and parsing. */
   imports?: DownloadImports | ParserImports;
+  /** Returns the URL of the .wasm file, which is next to the JavaScript by default. */
+  locateFile?(): string;
 }): Promise<LibdivecomputerModule>;

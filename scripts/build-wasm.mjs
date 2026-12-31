@@ -40,7 +40,8 @@ if (!existsSync(emsdkDir)) {
 removeDir(buildDir);
 mkdirSync(`${buildDir}/include/libdivecomputer`, { recursive: true });
 mkdirSync(`${buildDir}/objects`);
-const versionSuffix = await writeVersionHeaders();
+const revision = await readRevision();
+const versionSuffix = writeVersionHeaders();
 
 const compileFlags = [
   "-Os",
@@ -107,6 +108,8 @@ await runInParallel([
   () => link("libdivecomputer-worker", ["-sENVIRONMENT=web,worker"]),
 ]);
 
+writeLicence();
+
 /**
  * Links a build for one bridge. The .wasm file stays separate from the JavaScript
  * (ADR 0003). The types of the exports are in src/wasm/libdivecomputer.d.ts.
@@ -121,6 +124,8 @@ function link(name, bridgeFlags) {
     "-sENVIRONMENT=web",
     "-sSINGLE_FILE=0",
     "-sALLOW_MEMORY_GROWTH",
+    // Lets the application provide the URL of the .wasm file.
+    "-sINCOMING_MODULE_JS_API=locateFile",
     // Last, because they can replace the settings above.
     ...bridgeFlags,
     "--js-library=wasm/imports.js",
@@ -242,8 +247,40 @@ function windowsPython(emsdk) {
   };
 }
 
+/** Returns the libdivecomputer commit that is checked out. */
+async function readRevision() {
+  const output = await run("git", ["-C", sourceDir, "rev-parse", "HEAD"], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  return output.trim();
+}
+
+/** Writes the licence that has to accompany the .wasm file (ADR 0003). */
+function writeLicence() {
+  const notice = `libdivecomputer.wasm contains libdivecomputer, a library by Jef Driesen and others.
+It is licensed under the GNU Lesser General Public License, version 2.1 or later,
+whose text is below.
+
+It was built from the unchanged files of this source code:
+https://github.com/libdivecomputer/libdivecomputer/tree/${revision}
+
+The settings for the build are in the folder "wasm" of dive-computer-web. Its config.h
+keeps times in UTC that libdivecomputer would convert to local time. The .wasm file
+also contains the C code in that folder, which is licensed under the MIT License. The
+same repository has the build script, and explains how to use your own build:
+https://github.com/xnovak1/dive-computer-web
+
+--------------------------------------------------------------------------------
+
+`;
+  writeFileSync(
+    `${outputDir}/libdivecomputer.LICENSE.txt`,
+    notice + readFileSync(`${sourceDir}/COPYING`, "utf8"),
+  );
+}
+
 /** Writes the version headers that configure and make would generate. */
-async function writeVersionHeaders() {
+function writeVersionHeaders() {
   const configure = readFileSync(`${sourceDir}/configure.ac`, "utf8");
   const versionPart = (name) =>
     configure.match(
@@ -271,12 +308,9 @@ async function writeVersionHeaders() {
       .replaceAll("@DC_VERSION_MICRO@", micro),
   );
 
-  const revision = await run("git", ["-C", sourceDir, "rev-parse", "HEAD"], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
   writeFileSync(
     `${buildDir}/include/revision.h`,
-    `#define DC_VERSION_REVISION "${revision.trim()}"\n`,
+    `#define DC_VERSION_REVISION "${revision}"\n`,
   );
   return suffix;
 }
