@@ -1,25 +1,19 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 
-import type { Model } from "../src/index.js";
 import { chooseUsbHid } from "../src/transports/usbhid.js";
 import { fromHex } from "./fakes/bluetooth.js";
 import { FakeHid } from "./fakes/hid.js";
+import {
+  EON_STEEL,
+  EON_STEEL_USB,
+  G2,
+  G2_USB,
+} from "./fakes/usbhid-dive-computers.js";
 
 const MAX_SIZE = 64;
 
-const G2: Model = {
-  vendor: "Scubapro",
-  product: "G2",
-  transports: ["ble", "usbhid"],
-};
-const EON_STEEL: Model = {
-  vendor: "Suunto",
-  product: "EON Steel",
-  transports: ["ble", "usbhid"],
-};
-
 test("opens the device picker at once, for the USB devices of the vendor only", async () => {
-  const hid = new FakeHid({ vendorId: 0x1493, productId: 0x0030 }).install();
+  const hid = new FakeHid(EON_STEEL_USB).install();
 
   const choice = chooseUsbHid(EON_STEEL);
 
@@ -37,15 +31,13 @@ test("opens the device picker at once, for the USB devices of the vendor only", 
 });
 
 async function open(model = G2) {
-  const [vendorId, productId] =
-    model === G2 ? [0x2e6c, 0x3201] : [0x1493, 0x0030];
-  const hid = new FakeHid({ vendorId, productId }).install();
+  const hid = new FakeHid(model === G2 ? G2_USB : EON_STEEL_USB).install();
   const transport = await (await chooseUsbHid(model)).connect();
   return { hid, transport };
 }
 
 test("fails clearly when the diver closes the device picker", async () => {
-  const hid = new FakeHid({ vendorId: 0x2e6c, productId: 0x3201 }).install();
+  const hid = new FakeHid(G2_USB).install();
   hid.closeNextPicker();
 
   await expect(chooseUsbHid(G2)).rejects.toMatchObject({
@@ -65,8 +57,8 @@ test("returns exactly one report per read, queuing those that arrive between rea
 });
 
 test("gives up on a device that never opens, and closes it if it opens later", async () => {
-  const hid = new FakeHid({ vendorId: 0x2e6c, productId: 0x3201 }).install();
-  const goOn = hid.stallOpen();
+  const hid = new FakeHid(G2_USB).install();
+  const goOn = hid.stallNextConnection();
   const chosen = await chooseUsbHid(G2);
   vi.useFakeTimers();
   onTestFinished(() => void vi.useRealTimers());
@@ -83,7 +75,7 @@ test("gives up on a device that never opens, and closes it if it opens later", a
 });
 
 test("queues a report that arrives while the device is being opened", async () => {
-  const hid = new FakeHid({ vendorId: 0x2e6c, productId: 0x3201 }).install();
+  const hid = new FakeHid(G2_USB).install();
   hid.onOpen = () => hid.send(0, fromHex("0111"));
 
   const transport = await (await chooseUsbHid(G2)).connect();

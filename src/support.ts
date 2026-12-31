@@ -5,9 +5,8 @@ import type { ChosenDiveComputer } from "./transport.js";
 import { findBluetoothService } from "./transports/bluetooth-services.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
 import { chooseSerial } from "./transports/serial.js";
-import { findUsbIds } from "./transports/usb-ids.js";
+import { findUsbHidIds, findUsbIds } from "./transports/usb-ids.js";
 import { chooseUsb } from "./transports/usb.js";
-import { findUsbHidIds } from "./transports/usbhid-ids.js";
 import { chooseUsbHid } from "./transports/usbhid.js";
 
 /** Whether a transport works, in this browser and in this library. */
@@ -39,7 +38,10 @@ type TransportDetails = {
   | { librarySupport: "none" }
   | {
       librarySupport: "full" | "experimental";
-      /** Whether the library knows how to reach the model. If absent, it always does. */
+      /**
+       * Whether the library knows how to reach the model, which has this transport. If
+       * absent, it always does.
+       */
       canReach?: (model: Model) => boolean;
       /**
        * Lets the diver choose a dive computer in the browser's device picker. Only
@@ -142,7 +144,7 @@ type Selection =
  * Finds the transports over which this library can reach the model, the preferred one
  * first. Each also needs a browser with its device API.
  */
-export function findUsableTransports(model: Model) {
+export function findReachableTransports(model: Model) {
   return listAvailableTransports().filter(
     ({ transport, canReach }) =>
       model.transports.includes(transport) && (canReach?.(model) ?? true),
@@ -158,8 +160,8 @@ function listAvailableTransports() {
 
 /** Selects the transport for a download from the model, or tells why there is none. */
 function selectTransport(model: Model): Selection {
-  const usable = findUsableTransports(model);
-  if (usable.length === 0) {
+  const reachable = findReachableTransports(model);
+  if (reachable.length === 0) {
     const names = listAvailableTransports()
       .map(({ name }) => name)
       .join(" or ");
@@ -168,9 +170,11 @@ function selectTransport(model: Model): Selection {
       message: `${names} is not available for the ${model.vendor} ${model.product}`,
     };
   }
-  const selected = usable.find(hasDeviceApi);
+  const selected = reachable.find(hasDeviceApi);
   if (!selected) {
-    const names = usable.map(({ deviceApiName }) => deviceApiName).join(" or ");
+    const names = reachable
+      .map(({ deviceApiName }) => deviceApiName)
+      .join(" or ");
     return {
       obstacle: "unsupportedBrowser",
       message: `This browser does not support ${names}, or the page was not loaded over HTTPS`,

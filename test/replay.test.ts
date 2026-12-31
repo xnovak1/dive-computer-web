@@ -4,16 +4,13 @@ import {
   downloadThrough,
   type LimitedDownloadOptions,
 } from "../src/download.js";
-import {
-  listModels,
-  type Dive,
-  type DiveComputerDetails,
-} from "../src/index.js";
+import { listModels, type DiveComputerDetails } from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
 import { replay } from "../src/replay.js";
 import type { ChooseDiveComputer } from "../src/transport.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
 import { BRIDGES } from "./bridges.js";
+import { recordDownload, run, withoutTimes } from "./downloads.js";
 import {
   CLOSING_MESSAGE,
   createDive,
@@ -24,7 +21,7 @@ import {
 import { watchWebAssemblyMemory } from "./webassembly-memory.js";
 
 describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
-  function recordDownload(
+  function recordPeregrine(
     peregrine: FakePeregrine,
     options?: LimitedDownloadOptions,
   ) {
@@ -32,22 +29,11 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     return recordFrom(() => chooseBluetooth(PEREGRINE), options);
   }
 
-  /** Records a download, and returns the recording as read back from a file. */
-  async function recordFrom(
+  function recordFrom(
     choose: ChooseDiveComputer,
     options?: LimitedDownloadOptions,
   ) {
-    let file = "";
-    const recorded = record(
-      PEREGRINE,
-      choose,
-      (recording) => (file = JSON.stringify(recording)),
-      options?.maxDives,
-    );
-    const outcome = await run(
-      downloadThrough(bridge, recorded, PEREGRINE, options),
-    );
-    return { ...outcome, recording: JSON.parse(file) as Recording };
+    return recordDownload(bridge, choose, PEREGRINE, options);
   }
 
   function replayDownload(
@@ -80,7 +66,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     const newest = createDive("6a000002", 1000);
     const oldest = createDive("69000001", 300);
     const peregrine = new FakePeregrine([newest, oldest]);
-    const { recording } = await recordDownload(peregrine);
+    const { recording } = await recordPeregrine(peregrine);
     peregrine.beforeReply = () => {
       throw new Error("The replay used the dive computer");
     };
@@ -103,7 +89,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       second,
       createDive("68000001", 300),
     ]);
-    const { recording, ...recorded } = await recordDownload(peregrine, {
+    const { recording, ...recorded } = await recordPeregrine(peregrine, {
       maxDives: 2,
     });
 
@@ -122,7 +108,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   });
 
   test("a replay reports the progress of the download, from 0 to 1", async () => {
-    const { recording } = await recordDownload(
+    const { recording } = await recordPeregrine(
       new FakePeregrine([
         createDive("6a000002", 1000),
         createDive("69000001", 300),
@@ -145,7 +131,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   test("a replay tells the serial number, firmware and model of the dive computer", async () => {
     const peregrine = new FakePeregrine([]);
     peregrine.serialNumber = "FA2B3C4D";
-    const { recording } = await recordDownload(peregrine);
+    const { recording } = await recordPeregrine(peregrine);
 
     const details: DiveComputerDetails[] = [];
     await replayDownload(recording, {
@@ -159,7 +145,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
 
   test("a recording says what it was made with", async () => {
     const start = Date.now();
-    const { recording } = await recordDownload(new FakePeregrine([]));
+    const { recording } = await recordPeregrine(new FakePeregrine([]));
 
     expect(recording).toMatchObject({
       version: 1,
@@ -175,7 +161,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
 
   test("a recording contains everything that was sent and received", async () => {
     const peregrine = new FakePeregrine([createDive("6a000002", 300)]);
-    const { recording } = await recordDownload(peregrine);
+    const { recording } = await recordPeregrine(peregrine);
     const { operations } = recording;
 
     // The first message and its reply are from the real Peregrine in issue #7.
@@ -196,7 +182,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   test("a recording contains when each operation started and ended", async () => {
     const peregrine = new FakePeregrine([]);
     peregrine.replyDelay = 50;
-    const { recording } = await recordDownload(peregrine);
+    const { recording } = await recordPeregrine(peregrine);
 
     const times = recording.operations.flatMap(({ start, end }) => [
       start,
@@ -213,7 +199,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     // Many replies of several packets, so that small delays would add up.
     const peregrine = new FakePeregrine([createDive("6a000002", 10_000)]);
     peregrine.replyDelay = 5;
-    const { recording } = await recordDownload(peregrine);
+    const { recording } = await recordPeregrine(peregrine);
     const duration = durationOf(recording);
 
     const original = await recordFrom(replay(recording, "original"));
@@ -234,7 +220,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       cancelOnProgress((fraction, cancel) => {
         if (fraction > 2 / 3) cancel();
       });
-    const original = await recordDownload(peregrine, cancelling());
+    const original = await recordPeregrine(peregrine, cancelling());
 
     expect(original.dives).toEqual([{ id: "6a000002", rawData: newest }]);
     expect(original.error).toMatchObject({ name: "AbortError" });
@@ -256,7 +242,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       cancelOnProgress((fraction, cancel) => {
         if (fraction === 2 / 3) setTimeout(cancel, 100);
       });
-    const original = await recordDownload(peregrine, cancelling());
+    const original = await recordPeregrine(peregrine, cancelling());
 
     expect(original.dives).toEqual([{ id: "6a000002", rawData: newest }]);
     expect(original.error).toMatchObject({ name: "AbortError" });
@@ -279,7 +265,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       controller.abort();
       return false;
     };
-    const { recording, error } = await recordDownload(peregrine, {
+    const { recording, error } = await recordPeregrine(peregrine, {
       signal: controller.signal,
     });
 
@@ -307,7 +293,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
         return aborted;
       },
     });
-    const { recording, error } = await recordDownload(peregrine, { signal });
+    const { recording, error } = await recordPeregrine(peregrine, { signal });
 
     expect(error).toMatchObject({ name: "AbortError" });
     // Without the cancel, the read would time out after 3 seconds.
@@ -324,13 +310,13 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       createDive("69000001", 300),
     ]);
     peregrine.fallSilentInSecondDive();
-    const cancelled = await recordDownload(peregrine, {
+    const cancelled = await recordPeregrine(peregrine, {
       signal: AbortSignal.timeout(1000),
     });
     expect(cancelled.error).toMatchObject({ name: "TimeoutError" });
     expect(cancelled.dives).toHaveLength(1);
 
-    const { dives, error } = await recordDownload(peregrine);
+    const { dives, error } = await recordPeregrine(peregrine);
 
     expect(error).toBeUndefined();
     expect(dives.map(({ id }) => id)).toEqual(["6a000002", "69000001"]);
@@ -338,7 +324,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   });
 
   test("a replay at the original timing can be cancelled while it waits", async () => {
-    const { recording } = await recordDownload(new FakePeregrine([]));
+    const { recording } = await recordPeregrine(new FakePeregrine([]));
     recording.operations[1]!.end += 60_000;
 
     const signal = AbortSignal.timeout(500);
@@ -357,7 +343,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   test("a replay fails when it is not cancelled like the recorded download", async () => {
     const peregrine = new FakePeregrine([]);
     peregrine.beforeReply = () => false;
-    const { recording } = await recordDownload(peregrine, {
+    const { recording } = await recordPeregrine(peregrine, {
       signal: AbortSignal.timeout(500),
     });
 
@@ -377,12 +363,12 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
         { id: "6a000002", rawData: newest },
         { id: "69000001", rawData: oldest },
       ];
-      const complete = await recordDownload(
+      const complete = await recordPeregrine(
         new FakePeregrine([newest, oldest]),
       );
       const peregrine = new FakePeregrine([newest, oldest]);
       cause(peregrine);
-      const failed = await recordDownload(peregrine);
+      const failed = await recordPeregrine(peregrine);
       const replayed = await replayDownload(failed.recording);
 
       expect(replayed).toMatchObject({
@@ -423,7 +409,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
       createDive("69000001", 300),
     ]);
     peregrine.disconnectInSecondDive();
-    const { recording, error } = await recordDownload(peregrine);
+    const { recording, error } = await recordPeregrine(peregrine);
 
     // libdivecomputer still tries to send its closing message.
     expect(recording.operations.slice(-3)).toMatchObject([
@@ -437,7 +423,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   test("a timeout is recorded and replayed", async () => {
     const peregrine = new FakePeregrine([]);
     peregrine.beforeReply = () => false;
-    const { recording } = await recordDownload(peregrine);
+    const { recording } = await recordPeregrine(peregrine);
 
     expect(recording.operations[1]).toMatchObject({
       type: "read",
@@ -459,7 +445,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     peregrine.beforeReply = () => {
       throw new DOMException("GATT operation failed.", "NotSupportedError");
     };
-    const { recording } = await recordDownload(peregrine);
+    const { recording } = await recordPeregrine(peregrine);
 
     expect(recording.operations[0]).toMatchObject({
       type: "write",
@@ -477,7 +463,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
 
   test("a replay fails at the first write that differs from the recording", async () => {
     const newest = createDive("6a000002", 1000);
-    const { recording } = await recordDownload(
+    const { recording } = await recordPeregrine(
       new FakePeregrine([newest, createDive("69000001", 300)]),
     );
     // The request for the dive at 0x80000001 becomes one for 0x80000002.
@@ -496,7 +482,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   });
 
   test("a replay also fails when only the closing message differs", async () => {
-    const { recording } = await recordDownload(new FakePeregrine([]));
+    const { recording } = await recordPeregrine(new FakePeregrine([]));
     const { operations } = recording;
     operations.findLast(({ type }) => type === "write")!.data = "0100ff";
 
@@ -508,7 +494,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   });
 
   test("a replay fails when the recording continues after the download has ended", async () => {
-    const { recording } = await recordDownload(new FakePeregrine([]));
+    const { recording } = await recordPeregrine(new FakePeregrine([]));
     const { start } = recording.operations.at(-1)!;
     const extra = { type: "write", start, end: start, data: "0100ff" } as const;
     recording.operations.splice(-1, 0, extra);
@@ -519,7 +505,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
   });
 
   test("a replay fails when the download continues after the recording has ended", async () => {
-    const { recording } = await recordDownload(new FakePeregrine([]));
+    const { recording } = await recordPeregrine(new FakePeregrine([]));
     recording.operations.length = 3;
 
     const { error } = await replayDownload(recording);
@@ -551,18 +537,6 @@ test("a recording in an unknown version of the format is refused", () => {
   );
 });
 
-/** Runs a download to its end, whether or not it succeeds. */
-async function run(download: AsyncIterable<Dive>) {
-  const dives: Dive[] = [];
-  let error: unknown;
-  try {
-    for await (const dive of download) dives.push(dive);
-  } catch (reason) {
-    error = reason;
-  }
-  return { dives, error };
-}
-
 /** Matches the error of a replay that stopped at a difference. */
 function mismatch(recorded: string, got: string) {
   return {
@@ -582,11 +556,6 @@ function cancelOnProgress(
     signal: controller.signal,
     onProgress: (fraction) => onProgress(fraction, () => controller.abort()),
   };
-}
-
-/** Returns everything that was done, whenever that was. */
-function withoutTimes({ operations }: Recording) {
-  return operations.map(({ type, data, failure }) => ({ type, data, failure }));
 }
 
 /** Returns the time from opening the connection to closing it. */

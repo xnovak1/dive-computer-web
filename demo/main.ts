@@ -14,7 +14,7 @@ import {
   type TransportSupport,
 } from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
-import { chooseDiveComputer, findUsableTransports } from "../src/support.js";
+import { chooseDiveComputer, findReachableTransports } from "../src/support.js";
 import { createDiveItem } from "./dive-item.js";
 import { describeError, ERROR_MESSAGES } from "./error-message.js";
 
@@ -110,7 +110,7 @@ function explainObstacle(model: ListedModel): string {
     return "This library cannot connect to it, in any browser";
   }
   // The browser has none of these. Any of them would do.
-  const missing = findUsableTransports(model).map(
+  const missing = findReachableTransports(model).map(
     ({ transport }) => TRANSPORT_NAMES[transport],
   );
   return `This browser lacks ${missing.join(" or ")}`;

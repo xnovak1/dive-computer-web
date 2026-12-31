@@ -5,9 +5,10 @@ import {
   type OpenTransport,
   type UsbControl,
 } from "../transport.js";
+import { concatenate } from "./concatenate.js";
 import { PacketQueue } from "./packet-queue.js";
 import { openPicker } from "./picker.js";
-import { limitConnecting, withTimeout } from "./timeout.js";
+import { limitConnecting, sleep, withTimeout } from "./timeout.js";
 import { findUsbIds } from "./usb-ids.js";
 
 /**
@@ -41,20 +42,15 @@ export async function chooseUsb(model: Model): Promise<ChosenDiveComputer> {
   const device = await openPicker(() =>
     navigator.usb.requestDevice({ filters: [...findUsbIds(model)!] }),
   );
-  return { connect: () => connect(device) };
-}
-
-async function connect(device: USBDevice): Promise<OpenTransport> {
-  try {
-    return await limitConnecting(open(device), (transport) =>
-      transport.close(),
-    );
-  } catch (error) {
-    // After a timeout, this ends what is still going on. The browser refuses it
-    // while it opens the device.
-    device.close().catch(() => {});
-    throw error;
-  }
+  return {
+    connect: () =>
+      limitConnecting(
+        open(device),
+        (transport) => transport.close(),
+        // The browser refuses it while it opens the device.
+        () => void device.close().catch(() => {}),
+      ),
+  };
 }
 
 async function open(device: USBDevice): Promise<OpenTransport> {
@@ -88,6 +84,7 @@ function findPacketSize({ configuration }: USBDevice): number {
 class UsbTransport implements OpenTransport, UsbControl {
   readonly type = "usb";
   readonly usb = this;
+  readonly sleep = sleep;
 
   readonly #device: USBDevice;
   readonly #packetSize: number;
@@ -153,7 +150,7 @@ class UsbTransport implements OpenTransport, UsbControl {
       const { reason } = error as TransportError;
       const received = concatenate(packets);
       throw reason === "disconnected"
-        ? toTransportError(this.#failure, received)
+        ? recogniseDisconnect(this.#failure, received)
         : new TransportError(reason, { received });
     }
     return concatenate(packets);
@@ -176,10 +173,6 @@ class UsbTransport implements OpenTransport, UsbControl {
     );
   }
 
-  sleep(milliseconds: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
-  }
-
   purgeInput(): void {
     this.#packets.clear();
   }
@@ -195,7 +188,7 @@ class UsbTransport implements OpenTransport, UsbControl {
     try {
       checkStatus((await transfer).status);
     } catch (error) {
-      throw toTransportError(error);
+      throw recogniseDisconnect(error);
     }
   }
 
@@ -253,21 +246,10 @@ function checkStatus(status: USBTransferStatus): void {
   }
 }
 
-/** Recognises a lost connection. Any other error stays as it is. */
-function toTransportError(error: unknown, received?: Uint8Array): unknown {
+/** Returns a `TransportError` for a lost connection, and any other error as it is. */
+function recogniseDisconnect(error: unknown, received?: Uint8Array): unknown {
   // Browsers use this name for every operation on a device that was unplugged.
   return error instanceof DOMException && error.name === "NotFoundError"
     ? new TransportError("disconnected", { cause: error, received })
     : error;
-}
-
-function concatenate(parts: Uint8Array[]): Uint8Array {
-  const length = parts.reduce((sum, part) => sum + part.length, 0);
-  const whole = new Uint8Array(length);
-  let offset = 0;
-  for (const part of parts) {
-    whole.set(part, offset);
-    offset += part.length;
-  }
-  return whole;
 }

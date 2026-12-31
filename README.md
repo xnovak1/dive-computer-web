@@ -157,7 +157,7 @@ So far it can attempt models over these transports:
 
 - **Bluetooth:** Shearwater models only.
 - **Serial, experimental:** all models with this transport, such as the Suunto Vyper and the Mares Puck. See [below](#serial-models).
-- **USB HID, experimental:** the Suunto and Scubapro models with this transport, such as the Suunto EON Steel and the Scubapro G2. It follows libdivecomputer's code, but has never been tested with a real dive computer. The browser's device picker shows every such model of the chosen vendor that is plugged in. On Linux, the user also needs permission to use the device, usually through a udev rule. Without it, the download fails with `connectionFailed`.
+- **USB HID, experimental:** the Suunto and Scubapro models with this transport, such as the Suunto EON Steel and the Scubapro G2. It follows libdivecomputer's code, but has never been tested with a real dive computer. The browser's device picker shows every plugged-in dive computer of the chosen vendor with this transport. On Linux, the user also needs permission to use the device, usually through a udev rule. Without it, the download fails with `connectionFailed`.
 - **USB, experimental:** the Atomic Aquatics Cobalt and Cobalt 2. It follows libdivecomputer's code, but has never been tested with a real dive computer. Both look the same to the browser, and `onDiveComputer` tells which one it is. On Linux, the user needs the same permission as for USB HID. On Windows, browsers can only open a USB device that uses the WinUSB driver.
 
 It needs a browser with the device API for the transport and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
@@ -211,7 +211,7 @@ npm run build:wasm
 Every Monday, the "Update libdivecomputer" workflow checks whether libdivecomputer's main branch has new commits. If it has, it opens a pull request that updates the pinned commit and lists the new commits and the added or removed models. To check at any other time, start the workflow by hand on the Actions page.
 
 - **Merging:** review the pull request and merge it by hand. Its title starts with `fix:`, or with `feat:` if models were added, so that the merge leads to a new version once publishing is on.
-- **If the test of the USB IDs fails,** libdivecomputer knows other USB HID or USB devices than before. Copy the change to `src/transports/usbhid-ids.ts` or `src/transports/usb-ids.ts`.
+- **If the test of the USB IDs fails,** libdivecomputer knows other USB HID or USB devices than before. Copy the change to `src/transports/usb-ids.ts`.
 - **While it is open,** the next run updates it instead of opening another one. Commits that you pushed to its branch are kept, but changes to its title and description are not. It also merges `main` into the branch, unless a workflow file changed there, which a workflow may not be allowed to push. In that case, use "Update branch" on the pull request.
 - **If you close it without merging,** the next run opens a new one, starting from `main`. That also helps when a run fails because `main` cannot be merged into the branch.
 - **CI** runs on the branch, started by the job itself, because GitHub does not start it for pull requests from a workflow. GitHub may also offer to approve waiting workflows, which is not needed for CI.
@@ -239,13 +239,13 @@ The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify brid
 The worker bridge needs no suspending at all, because libdivecomputer may block inside a web worker. Its `.wasm` file is as small as that of the JSPI bridge, but the bridge has other costs:
 
 - **The page has to be cross-origin isolated**, because browsers only share memory between threads on such a page. That takes the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which `npm run demo` and the tests send. Without them, a download with this bridge fails with an error that names them.
-- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write, sleep and change of a serial port, and each time libdivecomputer checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
+- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write and sleep, for everything that only serial or USB has, and each time libdivecomputer discards old input or checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
 - **Each download starts its own worker**, which ends with the download, also after a cancel or a failure. If the page itself fails because of a bug, Chrome takes 2 seconds to end a blocked worker.
 - **The build is loaded twice**, in the worker for the download and in the page for parsing the dives.
 
 ### Recordings
 
-The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one. Over serial, it also contains the settings and signals of the port, and what arrived before a timeout.
+The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one. It also contains what had arrived when a read failed, the settings and signals of a serial port, and the control requests to a USB device.
 
 To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
 

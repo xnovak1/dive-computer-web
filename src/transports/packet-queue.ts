@@ -2,7 +2,7 @@ import { TransportError } from "../transport.js";
 
 /**
  * Keeps the packets that a dive computer sends until they are read, one at a time.
- * For transports whose browser API delivers packets as events.
+ * For transports that receive packets whether or not a read is waiting for one.
  */
 export class PacketQueue {
   readonly #packets: Uint8Array[] = [];

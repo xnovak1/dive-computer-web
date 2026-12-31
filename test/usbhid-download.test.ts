@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
 
 import { downloadThrough } from "../src/download.js";
-import { downloadDives, type Dive } from "../src/index.js";
-import { record, type Recording } from "../src/recording.js";
+import { downloadDives } from "../src/index.js";
 import { replay } from "../src/replay.js";
 import { chooseDiveComputer } from "../src/support.js";
 import { BRIDGES } from "./bridges.js";
+import { recordDownload, run } from "./downloads.js";
 import {
   createEonSteelDive,
   createG2Dive,
@@ -38,17 +38,6 @@ const DIVE_COMPUTERS = [
   },
 ];
 
-async function run(download: AsyncIterable<Dive>) {
-  const dives: Pick<Dive, "id" | "rawData">[] = [];
-  let error: unknown;
-  try {
-    for await (const { id, rawData } of download) dives.push({ id, rawData });
-  } catch (caught) {
-    error = caught;
-  }
-  return { dives, error };
-}
-
 describe.each(DIVE_COMPUTERS)(
   "a $model.vendor $model.product",
   ({ model, create, createDive, firstWrite, firstRead, serialNumber }) => {
@@ -75,7 +64,7 @@ describe.each(DIVE_COMPUTERS)(
         }),
       );
 
-      expect(outcome).toEqual({ dives: DIVES, error: undefined });
+      expect(outcome).toMatchObject({ dives: DIVES, error: undefined });
       expect(details).toMatchObject([
         { serialNumber, model: { product: model.product } },
       ]);
@@ -83,12 +72,12 @@ describe.each(DIVE_COMPUTERS)(
     });
 
     test("can be downloaded from after an attempt to open it failed", async () => {
-      plugIn().hid.failNextOpen();
+      plugIn().hid.failNextConnection();
 
       const { error } = await run(downloadDives(model));
       expect(error).toMatchObject({ code: "connectionFailed" });
 
-      expect(await run(downloadDives(model))).toEqual({
+      expect(await run(downloadDives(model))).toMatchObject({
         dives: DIVES,
         error: undefined,
       });
@@ -102,29 +91,24 @@ describe.each(DIVE_COMPUTERS)(
       expect(error).toMatchObject({ code: "connectionLost" });
 
       diveComputer.hid.plugIn();
-      expect(await run(downloadDives(model))).toEqual({
+      expect(await run(downloadDives(model))).toMatchObject({
         dives: DIVES,
         error: undefined,
       });
     });
 
     describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
-      async function recordDownload() {
-        let file = "";
-        const choose = record(
-          model,
-          () => chooseDiveComputer(model),
-          (recording) => (file = JSON.stringify(recording)),
-        );
-        const outcome = await run(downloadThrough(bridge, choose, model));
-        return { ...outcome, recording: JSON.parse(file) as Recording };
-      }
+      const choose = () => chooseDiveComputer(model);
 
       test("can be recorded, and replayed without it", async () => {
         const { hid } = plugIn();
 
-        const { recording, ...recorded } = await recordDownload();
-        expect(recorded).toEqual({ dives: DIVES, error: undefined });
+        const { recording, ...recorded } = await recordDownload(
+          bridge,
+          choose,
+          model,
+        );
+        expect(recorded).toMatchObject({ dives: DIVES, error: undefined });
         expect(recording.transport).toBe("usbhid");
         const [write, read] = recording.operations;
         expect(write!.type).toBe("write");
@@ -140,7 +124,11 @@ describe.each(DIVE_COMPUTERS)(
       test("fails with connectionLost when it is unplugged, also in a replay", async () => {
         unplugAfterReplies(plugIn(), 3);
 
-        const { recording, error } = await recordDownload();
+        const { recording, error } = await recordDownload(
+          bridge,
+          choose,
+          model,
+        );
         expect(error).toMatchObject({ code: "connectionLost" });
         expect(recording.operations.at(-2)).toMatchObject({
           type: "read",

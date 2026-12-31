@@ -6,8 +6,10 @@ import {
   type SerialSettings,
   type SerialSignals,
 } from "../transport.js";
-import { limitConnecting } from "./timeout.js";
+import { concatenate } from "./concatenate.js";
 import { openPicker } from "./picker.js";
+import { limitConnecting, sleep } from "./timeout.js";
+import { whileConnected } from "./while-connected.js";
 
 /**
  * How many bytes the browser keeps until the page takes them. The default of 255
@@ -46,6 +48,7 @@ export async function chooseSerial(): Promise<ChosenDiveComputer> {
 class SerialTransport implements OpenTransport, SerialLine {
   readonly type = "serial";
   readonly serial = this;
+  readonly sleep = sleep;
 
   readonly #port: SerialPort;
   /** Undefined until the port has been opened. */
@@ -101,7 +104,7 @@ class SerialTransport implements OpenTransport, SerialLine {
     if (Object.keys(this.#signals).length > 0) {
       await this.setSignals(this.#signals);
     }
-    await this.sleep(POWER_UP_MS);
+    await sleep(POWER_UP_MS);
     // A cable can send anything while it starts. libdivecomputer does not expect that
     // here, and one extra byte would shift every later reply.
     await this.#restartReading(received);
@@ -156,10 +159,6 @@ class SerialTransport implements OpenTransport, SerialLine {
     await this.#whileConnected(() => this.#port.setSignals(signals));
   }
 
-  sleep(milliseconds: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
-  }
-
   async purgeInput(): Promise<void> {
     await this.#restartReading(new Uint8Array());
   }
@@ -176,15 +175,9 @@ class SerialTransport implements OpenTransport, SerialLine {
     }
   }
 
-  async #whileConnected(action: () => Promise<void>): Promise<void> {
+  #whileConnected(action: () => Promise<void>): Promise<void> {
     // The browser offers no streams any more once the port is lost.
-    if (!this.#port.writable) throw new TransportError("disconnected");
-    try {
-      await action();
-    } catch (error) {
-      if (this.#port.writable) throw error;
-      throw new TransportError("disconnected", { cause: error });
-    }
+    return whileConnected(() => this.#port.writable !== null, action);
   }
 
   /** Waits until so many bytes are there. Returns why they are not, if so. */
@@ -238,7 +231,7 @@ class SerialTransport implements OpenTransport, SerialLine {
         for (;;) {
           const { value, done } = await reader.read();
           if (done) return;
-          this.#received = concat(this.#received, value);
+          this.#received = concatenate([this.#received, value]);
           this.#wake();
         }
       } catch (error) {
@@ -259,13 +252,6 @@ class SerialTransport implements OpenTransport, SerialLine {
     await this.#reader?.cancel().catch(() => {});
     await this.#readingEnded;
   }
-}
-
-function concat(first: Uint8Array, second: Uint8Array) {
-  const bytes = new Uint8Array(first.length + second.length);
-  bytes.set(first);
-  bytes.set(second, first.length);
-  return bytes;
 }
 
 function isSame(first: SerialSettings, second: SerialSettings): boolean {

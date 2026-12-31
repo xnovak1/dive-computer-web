@@ -1,4 +1,4 @@
-import { onTestFinished } from "vitest";
+import { nextTask, replaceDeviceApi } from "./browser.js";
 
 /** A Bluetooth Low Energy dive computer, seen from the radio. */
 export interface FakePeripheral {
@@ -96,13 +96,7 @@ export class FakeBluetooth {
         return this.#device;
       },
     };
-    Object.defineProperty(navigator, "bluetooth", {
-      configurable: true,
-      value: bluetooth,
-    });
-    onTestFinished(() => {
-      Reflect.deleteProperty(navigator, "bluetooth");
-    });
+    replaceDeviceApi("bluetooth", bluetooth);
     return this;
   }
 
@@ -160,7 +154,7 @@ export class FakeBluetooth {
   async #operation<T>(action: () => T): Promise<T> {
     if (this.#busy) throw networkError("GATT operation already in progress.");
     this.#busy = true;
-    await new Promise((resolve) => setTimeout(resolve));
+    await nextTask();
     this.#busy = false;
     return action();
   }

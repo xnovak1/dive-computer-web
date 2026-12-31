@@ -9,15 +9,18 @@ const CONNECT_TIMEOUT_MS = 30_000;
 /**
  * Waits for a connection, but not for too long. The browser may still connect later,
  * when nobody is waiting any more, so `close` is called with what it opened then.
+ * `giveUp` is called at once after every failure, to end an attempt that goes on.
  */
 export async function limitConnecting<Connection>(
   connecting: Promise<Connection>,
   close: (connection: Connection) => Promise<void>,
+  giveUp?: () => void,
 ): Promise<Connection> {
   try {
     return await withTimeout(connecting, CONNECT_TIMEOUT_MS);
   } catch (error) {
     connecting.then(close).catch(() => {});
+    giveUp?.();
     throw error;
   }
 }
@@ -40,4 +43,8 @@ export async function withTimeout<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function sleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

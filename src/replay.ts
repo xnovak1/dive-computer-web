@@ -110,7 +110,8 @@ class ReplayTransport implements OpenTransport {
       await Promise.race([cancelled, waitForTimeout(timeout)]);
       throw this.#differ(`a cancel during the ${type}`, "no cancel");
     }
-    await Promise.race([cancelled, this.#end(recorded)]);
+    await Promise.race([cancelled, this.#waitUntil(recorded.end)]);
+    throwFailure(recorded, received);
     return received;
   }
 
@@ -143,22 +144,12 @@ class ReplayTransport implements OpenTransport {
     type: Exclude<RecordedOperation["type"], "read" | "poll">,
     sent?: string,
   ): Promise<void> {
-    await this.#end(this.#take(type, sent));
-  }
-
-  /** Ends an operation when and how it did in the recording. */
-  async #end(recorded: RecordedOperation): Promise<void> {
-    await this.#waitForEnd(recorded);
-    if (recorded.failure === "other") {
-      throw new Error(
-        "The transport failed for another reason in the recording",
-      );
-    }
-    if (recorded.failure) {
-      const received =
-        recorded.type === "read" ? fromHex(recorded.data ?? "") : undefined;
-      throw new TransportError(recorded.failure, { received });
-    }
+    const recorded = this.#take(type, sent);
+    // A reply arrives some time after the last write, no matter when the library
+    // starts to read. So a slow bridge does not slow down the dive computer.
+    this.#offset = performance.now() - recorded.start;
+    await this.#waitUntil(recorded.end);
+    throwFailure(recorded);
   }
 
   /** Moves on to the next recorded operation, which has to be the given one. */
@@ -189,14 +180,21 @@ class ReplayTransport implements OpenTransport {
     return this.#mismatch;
   }
 
-  async #waitForEnd({ type, start, end }: RecordedOperation): Promise<void> {
-    // A reply arrives some time after the last write, no matter when the library
-    // starts to read. So a slow bridge does not slow down the dive computer.
-    if (type !== "read" && type !== "poll") {
-      this.#offset = performance.now() - start;
-    }
-    await this.sleep(this.#offset + end - performance.now());
+  /** Waits until a time in the recording. */
+  async #waitUntil(time: number): Promise<void> {
+    await this.sleep(this.#offset + time - performance.now());
   }
+}
+
+/** Fails like the operation did in the recording, if it did. */
+function throwFailure(
+  { failure }: RecordedOperation,
+  received?: Uint8Array,
+): void {
+  if (failure === "other") {
+    throw new Error("The transport failed for another reason in the recording");
+  }
+  if (failure) throw new TransportError(failure, { received });
 }
 
 /** Waits as long as a real read without a reply, so forever if there is no limit. */

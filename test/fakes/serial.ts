@@ -1,6 +1,5 @@
-import { onTestFinished } from "vitest";
-
 import { toHex } from "./bluetooth.js";
+import { invalidStateError, nextTask, replaceDeviceApi } from "./browser.js";
 
 /** The errors after which the port can still be read. */
 const LINE_ERRORS = [
@@ -59,7 +58,7 @@ export class FakeSerial {
     });
     Object.assign(this.#port, {
       open: async (options: SerialOptions) => {
-        if (this.settings) throw invalidState("The port is already open.");
+        if (this.settings) throw invalidStateError("The port is already open.");
         await nextTask();
         await this.beforeOpen();
         if (this.#isLost) throw networkError("Failed to open serial port.");
@@ -74,7 +73,7 @@ export class FakeSerial {
         });
       },
       setSignals: async (signals: SerialOutputSignals) => {
-        if (!this.settings) throw invalidState("The port is closed.");
+        if (!this.settings) throw invalidStateError("The port is closed.");
         if (Object.keys(signals).length === 0) {
           throw new TypeError("Signals dictionary must contain a member.");
         }
@@ -85,7 +84,8 @@ export class FakeSerial {
         this.onSignals();
       },
       close: async () => {
-        if (!this.settings) throw invalidState("The port is already closed.");
+        if (!this.settings)
+          throw invalidStateError("The port is already closed.");
         if (this.#readable?.locked || this.#writable?.locked) {
           throw new TypeError("Cannot cancel a locked stream");
         }
@@ -107,13 +107,7 @@ export class FakeSerial {
         return this.#port;
       },
     };
-    Object.defineProperty(navigator, "serial", {
-      configurable: true,
-      value: serial,
-    });
-    onTestFinished(() => {
-      Reflect.deleteProperty(navigator, "serial");
-    });
+    replaceDeviceApi("serial", serial);
     return this;
   }
 
@@ -126,7 +120,7 @@ export class FakeSerial {
   }
 
   /** Makes the next attempt to open the port fail, as if another program used it. */
-  failNextOpen(): void {
+  failNextConnection(): void {
     this.beforeOpen = () => {
       this.beforeOpen = () => {};
       throw networkError("Failed to open serial port.");
@@ -134,7 +128,7 @@ export class FakeSerial {
   }
 
   /** Makes the next attempt to open the port hang until the returned function is called. */
-  stallNextOpen(): () => void {
+  stallNextConnection(): () => void {
     let goOn = () => {};
     const stalled = new Promise<void>((resolve) => (goOn = resolve));
     this.beforeOpen = () => {
@@ -161,7 +155,7 @@ export class FakeSerial {
     this.#isLost = true;
     if (this.settings) {
       this.#release();
-      this.history.push("unplugged");
+      this.history.push("unplug");
     }
     this.#port.dispatchEvent(new Event("disconnect", { bubbles: true }));
   }
@@ -231,14 +225,6 @@ export class FakeSerial {
   }
 }
 
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve));
-}
-
 function networkError(message: string): DOMException {
   return new DOMException(message, "NetworkError");
-}
-
-function invalidState(message: string): DOMException {
-  return new DOMException(message, "InvalidStateError");
 }

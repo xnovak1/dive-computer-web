@@ -1,9 +1,8 @@
-import { onTestFinished } from "vitest";
-
 import { toHex } from "./bluetooth.js";
+import { invalidStateError, nextTask, replaceDeviceApi } from "./browser.js";
 
 /** What a USB dive computer looks like to the browser. */
-export interface FakePeripheral {
+export interface FakeUsbPeripheral {
   vendorId: number;
   productId: number;
   interfaceNumber: number;
@@ -47,7 +46,7 @@ export class FakeUsb {
   reportsInReverse = false;
   opened = false;
 
-  readonly #peripheral: FakePeripheral;
+  readonly #peripheral: FakeUsbPeripheral;
   readonly #device: object;
   /** Null if the operating system has not configured the device. */
   #configuration: object | null;
@@ -59,7 +58,7 @@ export class FakeUsb {
   #stalled: Promise<void> | undefined;
   #isInStalled = false;
 
-  constructor(peripheral: FakePeripheral) {
+  constructor(peripheral: FakeUsbPeripheral) {
     this.#peripheral = peripheral;
     this.#configuration = createConfiguration(peripheral);
     this.#device = Object.defineProperties(this.#createMethods(), {
@@ -79,10 +78,7 @@ export class FakeUsb {
         return this.#device;
       },
     };
-    Object.defineProperty(navigator, "usb", { configurable: true, value: usb });
-    onTestFinished(() => {
-      Reflect.deleteProperty(navigator, "usb");
-    });
+    replaceDeviceApi("usb", usb);
     return this;
   }
 
@@ -115,7 +111,7 @@ export class FakeUsb {
   }
 
   /** Replaces the endpoints of the device by other ones. */
-  changeEndpoints(changes: Partial<FakePeripheral>): void {
+  changeEndpoints(changes: Partial<FakeUsbPeripheral>): void {
     this.#configuration = createConfiguration({
       ...this.#peripheral,
       ...changes,
@@ -144,6 +140,7 @@ export class FakeUsb {
 
   unplug(): void {
     this.#pluggedIn = false;
+    this.history.push("unplug");
     this.opened = false;
     this.#claimed = false;
     this.#packets = [];
@@ -248,7 +245,7 @@ export class FakeUsb {
   }
 
   #assert(condition: boolean, message: string): void {
-    if (!condition) throw new DOMException(message, "InvalidStateError");
+    if (!condition) throw invalidStateError(message);
   }
 
   /** Fills the waiting transfers with the waiting packets, both in order. */
@@ -299,13 +296,13 @@ export class FakeUsb {
     const stalled = this.#stalled;
     this.#stalled = undefined;
     await stalled;
-    await new Promise((resolve) => setTimeout(resolve));
+    await nextTask();
     if (!this.#pluggedIn) throw disconnected();
     return action();
   }
 }
 
-function createConfiguration(peripheral: FakePeripheral): object {
+function createConfiguration(peripheral: FakeUsbPeripheral): object {
   const { interfaceNumber, endpointIn, endpointOut, packetSize } = peripheral;
   const endpoint = (endpointNumber: number, direction: USBDirection) => ({
     endpointNumber,

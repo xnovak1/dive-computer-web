@@ -1,13 +1,10 @@
 import type { Model } from "../models.js";
-import {
-  TransportError,
-  type ChosenDiveComputer,
-  type OpenTransport,
-} from "../transport.js";
+import type { ChosenDiveComputer, OpenTransport } from "../transport.js";
 import { PacketQueue } from "./packet-queue.js";
 import { openPicker } from "./picker.js";
-import { limitConnecting } from "./timeout.js";
-import { findUsbHidIds } from "./usbhid-ids.js";
+import { limitConnecting, sleep } from "./timeout.js";
+import { findUsbHidIds } from "./usb-ids.js";
+import { whileConnected } from "./while-connected.js";
 
 /**
  * Lets the diver choose a dive computer in the browser's device picker. The model
@@ -37,6 +34,7 @@ export async function chooseUsbHid(model: Model): Promise<ChosenDiveComputer> {
  */
 class UsbHidTransport implements OpenTransport {
   readonly type = "usbhid";
+  readonly sleep = sleep;
 
   readonly #device: HIDDevice;
   readonly #reports = new PacketQueue();
@@ -70,16 +68,10 @@ class UsbHidTransport implements OpenTransport {
   }
 
   async write(data: Uint8Array<ArrayBuffer>): Promise<void> {
-    try {
-      await this.#device.sendReport(data[0]!, data.subarray(1));
-    } catch (error) {
-      if (this.#reports.isConnected) throw error;
-      throw new TransportError("disconnected", { cause: error });
-    }
-  }
-
-  sleep(milliseconds: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+    await whileConnected(
+      () => this.#reports.isConnected,
+      () => this.#device.sendReport(data[0]!, data.subarray(1)),
+    );
   }
 
   purgeInput(): void {

@@ -1,5 +1,5 @@
 import type { Model } from "../../src/index.js";
-import { FakeUsb, type FakePeripheral } from "./usb.js";
+import { FakeUsb, type FakeUsbPeripheral } from "./usb.js";
 
 export const COBALT: Model = {
   vendor: "Atomic Aquatics",
@@ -10,7 +10,7 @@ export const COBALT: Model = {
 export const COBALT_2: Model = { ...COBALT, product: "Cobalt 2" };
 
 /** From g_usb_config in libdivecomputer. The packet size is that of full speed. */
-export const COBALT_USB: FakePeripheral = {
+export const COBALT_USB: FakeUsbPeripheral = {
   vendorId: 0x0471,
   productId: 0x0888,
   interfaceNumber: 0,

@@ -1,16 +1,13 @@
 import type { Model } from "../models.js";
-import {
-  TransportError,
-  type ChosenDiveComputer,
-  type OpenTransport,
-} from "../transport.js";
+import type { ChosenDiveComputer, OpenTransport } from "../transport.js";
 import {
   findBluetoothService,
   type BluetoothService,
 } from "./bluetooth-services.js";
-import { limitConnecting } from "./timeout.js";
 import { PacketQueue } from "./packet-queue.js";
 import { openPicker } from "./picker.js";
+import { limitConnecting, sleep } from "./timeout.js";
+import { whileConnected } from "./while-connected.js";
 
 /**
  * How long the dive computer gets to end the connection itself. Web Bluetooth
@@ -39,22 +36,14 @@ export async function chooseBluetooth(
       optionalServices: [known.service],
     }),
   );
-  return { connect: () => connect(device, known) };
-}
-
-async function connect(
-  device: BluetoothDevice,
-  known: BluetoothService,
-): Promise<OpenTransport> {
-  try {
-    return await limitConnecting(open(device, known), (transport) =>
-      transport.close(),
-    );
-  } catch (error) {
-    // Also ends an attempt that took too long.
-    device.gatt!.disconnect();
-    throw error;
-  }
+  return {
+    connect: () =>
+      limitConnecting(
+        open(device, known),
+        (transport) => transport.close(),
+        () => device.gatt!.disconnect(),
+      ),
+  };
 }
 
 async function open(
@@ -77,6 +66,7 @@ async function open(
 
 class BluetoothTransport implements OpenTransport {
   readonly type = "ble";
+  readonly sleep = sleep;
 
   readonly #server: BluetoothRemoteGATTServer;
   readonly #write: BluetoothRemoteGATTCharacteristic;
@@ -120,16 +110,10 @@ class BluetoothTransport implements OpenTransport {
   }
 
   async write(data: Uint8Array<ArrayBuffer>): Promise<void> {
-    try {
-      await this.#write.writeValueWithoutResponse(data);
-    } catch (error) {
-      if (this.#server.connected) throw error;
-      throw new TransportError("disconnected", { cause: error });
-    }
-  }
-
-  sleep(milliseconds: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+    await whileConnected(
+      () => this.#server.connected,
+      () => this.#write.writeValueWithoutResponse(data),
+    );
   }
 
   purgeInput(): void {
@@ -138,7 +122,7 @@ class BluetoothTransport implements OpenTransport {
 
   async close(): Promise<void> {
     if (!this.#server.connected) return;
-    await Promise.race([this.#disconnected, this.sleep(CLOSE_GRACE_MS)]);
+    await Promise.race([this.#disconnected, sleep(CLOSE_GRACE_MS)]);
     this.#server.disconnect();
   }
 }

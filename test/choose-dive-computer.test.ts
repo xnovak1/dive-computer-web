@@ -13,6 +13,7 @@ import { FakeHid } from "./fakes/hid.js";
 import { PEREGRINE, PEREGRINE_BLUETOOTH } from "./fakes/peregrine.js";
 import { FakeSerial } from "./fakes/serial.js";
 import { FakeUsb } from "./fakes/usb.js";
+import { EON_STEEL, EON_STEEL_USB } from "./fakes/usbhid-dive-computers.js";
 
 /** Can be reached over both, and libdivecomputer names serial first. */
 const PETREL_2 = {
@@ -33,13 +34,9 @@ test("opens the device picker at once, while the user action still counts", asyn
 
 test("opens the picker for USB HID devices for a model whose Bluetooth service is not known", async () => {
   const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
-  const hid = new FakeHid({ vendorId: 0x1493, productId: 0x0030 }).install();
+  const hid = new FakeHid(EON_STEEL_USB).install();
 
-  const choice = chooseDiveComputer({
-    vendor: "Suunto",
-    product: "EON Steel",
-    transports: ["ble", "usbhid"],
-  });
+  const choice = chooseDiveComputer(EON_STEEL);
 
   // At once, while the user action still counts.
   expect(hid.pickers).toHaveLength(1);

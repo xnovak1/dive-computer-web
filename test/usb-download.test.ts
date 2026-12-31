@@ -1,17 +1,15 @@
 import { describe, expect, test } from "vitest";
 
-import type { Bridge } from "../src/bridges/bridge.js";
 import { downloadThrough } from "../src/download.js";
 import {
   downloadDives,
-  type Dive,
   type DiveComputerDetails,
   type DownloadMarker,
 } from "../src/index.js";
-import { record, type Recording } from "../src/recording.js";
 import { replay } from "../src/replay.js";
 import { chooseUsb } from "../src/transports/usb.js";
 import { BRIDGES } from "./bridges.js";
+import { recordDownload, run } from "./downloads.js";
 import {
   COBALT,
   COBALT_2,
@@ -21,30 +19,6 @@ import {
 } from "./fakes/cobalt.js";
 
 const choose = () => chooseUsb(COBALT);
-
-/** Runs a download to its end, whether or not it succeeds. */
-async function run(download: AsyncIterable<Dive>) {
-  const dives: Dive[] = [];
-  let error: unknown;
-  try {
-    for await (const dive of download) dives.push(dive);
-  } catch (reason) {
-    error = reason;
-  }
-  return { dives, error };
-}
-
-/** Records a download, and returns the recording as read back from a file. */
-async function recordDownload(bridge: Bridge) {
-  let file = "";
-  const recorded = record(
-    COBALT,
-    choose,
-    (recording) => (file = JSON.stringify(recording)),
-  );
-  const outcome = await run(downloadThrough(bridge, recorded, COBALT));
-  return { ...outcome, recording: JSON.parse(file) as Recording };
-}
 
 test.each([COBALT, COBALT_2])(
   "downloads from the $vendor $product through the public API",
@@ -98,7 +72,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     const cobalt = new FakeCobalt(dives);
     cobalt.usb.install();
 
-    const original = await recordDownload(bridge);
+    const original = await recordDownload(bridge, choose, COBALT);
 
     expect(original.error).toBeUndefined();
     expect(original.dives.map(({ rawData }) => rawData)).toEqual(dives);
@@ -129,7 +103,7 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
 
   test("a replay fails at the first control request that differs", async () => {
     new FakeCobalt([]).usb.install();
-    const { recording } = await recordDownload(bridge);
+    const { recording } = await recordDownload(bridge, choose, COBALT);
     recording.operations.find(({ type }) => type === "controlWrite")!.data =
       "4002000000000000";
 
@@ -153,7 +127,11 @@ describe.each(BRIDGES)("with the $name bridge", ({ bridge }) => {
     cobalt.sendsEmptyPackets = false;
     cobalt.usb.install();
 
-    const { recording, ...original } = await recordDownload(bridge);
+    const { recording, ...original } = await recordDownload(
+      bridge,
+      choose,
+      COBALT,
+    );
 
     expect(original.error).toBeUndefined();
     expect(original.dives.map(({ rawData }) => rawData)).toEqual(dives);

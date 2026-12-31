@@ -53,7 +53,7 @@ test("opens the port with the first settings, and not before", async () => {
 
 test("tells when the port cannot be opened", async () => {
   const { serial, line } = await connect();
-  serial.failNextOpen();
+  serial.failNextConnection();
 
   await expect(line.configure(VYPER_SETTINGS)).rejects.toMatchObject({
     reason: "notOpened",
@@ -63,7 +63,7 @@ test("tells when the port cannot be opened", async () => {
 
 test("gives up on a port that never opens, and closes it if it opens later", async () => {
   const { serial, line } = await connect();
-  const goOn = serial.stallNextOpen();
+  const goOn = serial.stallNextConnection();
   vi.useFakeTimers();
   onTestFinished(() => void vi.useRealTimers());
 

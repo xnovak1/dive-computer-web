@@ -8,8 +8,11 @@ import {
   TRANSPORT_BITS,
 } from "../src/libdivecomputer.js";
 import { readModel } from "../src/models.js";
-import { findUsbIds } from "../src/transports/usb-ids.js";
-import { findUsbHidIds, type UsbId } from "../src/transports/usbhid-ids.js";
+import {
+  findUsbHidIds,
+  findUsbIds,
+  type UsbId,
+} from "../src/transports/usb-ids.js";
 
 /** Everything in the source that looks like a pair of USB IDs. */
 const CANDIDATES: UsbId[] = Array.from(

@@ -1,17 +1,15 @@
 import { describe, expect, test } from "vitest";
 
-import { downloadThrough } from "../src/download.js";
 import {
   downloadDives,
-  type Dive,
   type DiveComputerDetails,
   type Model,
 } from "../src/index.js";
-import { record, type Recording } from "../src/recording.js";
 import { replay } from "../src/replay.js";
 import type { ChooseDiveComputer } from "../src/transport.js";
 import { chooseSerial } from "../src/transports/serial.js";
 import { BRIDGES } from "./bridges.js";
+import { collect, recordDownload, withoutTimes } from "./downloads.js";
 import { fromHex } from "./fakes/bluetooth.js";
 import { FakeSerial } from "./fakes/serial.js";
 import { FakeVyper, VYPER, VYPER_DIVE } from "./fakes/vyper.js";
@@ -46,27 +44,12 @@ const VYPER_START = [
 ];
 
 describe.each(BRIDGES)("over serial with the $name bridge", ({ bridge }) => {
-  /** Runs a download to its end, and returns the recording as read back from a file. */
   async function recordFrom(choose: ChooseDiveComputer, model = VYPER) {
-    let file = "";
-    const recorded = record(
-      model,
-      choose,
-      (recording) => (file = JSON.stringify(recording)),
-    );
-    const dives: Dive[] = [];
     let details: DiveComputerDetails | undefined;
-    let error: unknown;
-    try {
-      for await (const dive of downloadThrough(bridge, recorded, model, {
-        onDiveComputer: (diveComputer) => (details = diveComputer),
-      })) {
-        dives.push(dive);
-      }
-    } catch (reason) {
-      error = reason;
-    }
-    return { dives, details, error, recording: JSON.parse(file) as Recording };
+    const outcome = await recordDownload(bridge, choose, model, {
+      onDiveComputer: (diveComputer) => (details = diveComputer),
+    });
+    return { ...outcome, details };
   }
 
   test("downloads and parses dives, and replays the recording the same way", async () => {
@@ -172,7 +155,7 @@ describe.each(BRIDGES)("over serial with the $name bridge", ({ bridge }) => {
   test("a port that cannot be opened fails the same way in a replay", async () => {
     const { serial } = new FakeVyper([]);
     serial.install();
-    serial.failNextOpen();
+    serial.failNextConnection();
 
     const { error, recording } = await recordFrom(chooseSerial);
 
@@ -206,11 +189,6 @@ describe.each(BRIDGES)("over serial with the $name bridge", ({ bridge }) => {
   });
 });
 
-/** Returns everything that was done, whenever that was. */
-function withoutTimes({ operations }: Recording) {
-  return operations.map((operation) => ({ ...operation, start: 0, end: 0 }));
-}
-
 test("a serial model can be downloaded from through the public API", async () => {
   const { serial } = new FakeVyper([VYPER_DIVE]);
   serial.install();
@@ -227,7 +205,7 @@ test.each([
   },
   {
     code: "connectionFailed",
-    cause: ({ serial }: FakeVyper) => serial.failNextOpen(),
+    cause: ({ serial }: FakeVyper) => serial.failNextConnection(),
   },
   {
     code: "connectionLost",
@@ -252,9 +230,3 @@ test.each([
     expect(await collect(downloadDives(VYPER))).toHaveLength(1);
   },
 );
-
-async function collect(dives: AsyncIterable<Dive>): Promise<Dive[]> {
-  const collected: Dive[] = [];
-  for await (const dive of dives) collected.push(dive);
-  return collected;
-}

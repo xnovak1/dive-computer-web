@@ -13,6 +13,9 @@ export const EON_STEEL: Model = {
   transports: ["ble", "usbhid"],
 };
 
+export const G2_USB = { vendorId: 0x2e6c, productId: 0x3201 };
+export const EON_STEEL_USB = { vendorId: 0x1493, productId: 0x0030 };
+
 /** A dive computer with a logbook of raw dive data, newest first. */
 export interface FakeUsbHidDiveComputer {
   readonly hid: FakeHid;
@@ -44,8 +47,7 @@ export class FakeG2 implements FakeUsbHidDiveComputer {
       0xc4: uint32(logbook.length + 4),
     };
     this.hid = new FakeHid({
-      vendorId: 0x2e6c,
-      productId: 0x3201,
+      ...G2_USB,
       onReport: (reportId, data) => {
         const command = data[1]!;
         const reply = replies[command];
@@ -98,8 +100,7 @@ export class FakeEonSteel implements FakeUsbHidDiveComputer {
       }),
     );
     this.hid = new FakeHid({
-      vendorId: 0x1493,
-      productId: 0x0030,
+      ...EON_STEEL_USB,
       onReport: (reportId, data) => {
         if (reportId !== EON_REPORT || data.length !== 63) {
           throw new Error(`Unexpected report ${reportId}: ${data.join()}`);

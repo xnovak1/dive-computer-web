@@ -1,4 +1,5 @@
-import { onTestFinished } from "vitest";
+import { toHex } from "./bluetooth.js";
+import { invalidStateError, nextTask, replaceDeviceApi } from "./browser.js";
 
 /** A USB HID dive computer, seen from the cable. */
 export interface FakeHidPeripheral {
@@ -27,7 +28,7 @@ export class FakeHid {
   readonly #peripheral: FakeHidPeripheral;
   #pluggedIn = true;
   #closeNextPicker = false;
-  #failNextOpen = false;
+  #failNextConnection = false;
   #stalled: Promise<void> | undefined;
 
   constructor(peripheral: FakeHidPeripheral) {
@@ -48,9 +49,11 @@ export class FakeHid {
       productId: peripheral.productId,
       open: async () => {
         await nextTask();
-        await this.#stalled;
-        const isFailing = this.#failNextOpen || !this.#pluggedIn;
-        this.#failNextOpen = false;
+        const stalled = this.#stalled;
+        this.#stalled = undefined;
+        await stalled;
+        const isFailing = this.#failNextConnection || !this.#pluggedIn;
+        this.#failNextConnection = false;
         if (isFailing) throw notAllowedError("Failed to open the device.");
         if (this.opened) throw invalidStateError("The device is already open.");
         this.opened = true;
@@ -78,13 +81,7 @@ export class FakeHid {
 
   /** Replaces the browser's HID object until the test ends. */
   install(): this {
-    Object.defineProperty(navigator, "hid", {
-      configurable: true,
-      value: this.#hid,
-    });
-    onTestFinished(() => {
-      Reflect.deleteProperty(navigator, "hid");
-    });
+    replaceDeviceApi("hid", this.#hid);
     return this;
   }
 
@@ -94,12 +91,12 @@ export class FakeHid {
   }
 
   /** Makes the next attempt to open the device fail, as without permission to use it. */
-  failNextOpen(): void {
-    this.#failNextOpen = true;
+  failNextConnection(): void {
+    this.#failNextConnection = true;
   }
 
-  /** Makes opening the device hang until the returned function is called. */
-  stallOpen(): () => void {
+  /** Makes the next attempt to open the device hang until the returned function is called. */
+  stallNextConnection(): () => void {
     let goOn = () => {};
     this.#stalled = new Promise((resolve) => (goOn = resolve));
     return goOn;
@@ -151,20 +148,6 @@ function disconnectEvent(device: EventTarget): Event {
   return Object.assign(new Event("disconnect"), { device });
 }
 
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve));
-}
-
 function notAllowedError(message: string): DOMException {
   return new DOMException(message, "NotAllowedError");
-}
-
-function invalidStateError(message: string): DOMException {
-  return new DOMException(message, "InvalidStateError");
-}
-
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
 }
