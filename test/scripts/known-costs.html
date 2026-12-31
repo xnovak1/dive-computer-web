@@ -1,0 +1,55 @@
+<!doctype html>
+<title>
+  Stands in for the benchmark page, with bridges whose costs are known
+</title>
+<script type="module">
+  const BUSY_MS = 300;
+  const WAIT_MS = 300;
+  const MEGABYTE = 2 ** 20;
+
+  function useCosts(busyMilliseconds, bytes) {
+    // Filled, because memory only counts once it is used.
+    globalThis.memory = new Uint8Array(bytes).fill(1);
+    const end = performance.now() + busyMilliseconds;
+    while (performance.now() < end);
+  }
+
+  const workerCode = `
+    // The build renames the function.
+    const useCosts = ${useCosts};
+    onmessage = ({ data }) => {
+      useCosts(...data);
+      postMessage("done");
+      // Like the worker bridge, which blocks while libdivecomputer waits.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    };`;
+
+  const bridges = {
+    busyPage: async () => useCosts(BUSY_MS, 20 * MEGABYTE),
+    async busyWorker() {
+      const url = URL.createObjectURL(new Blob([workerCode]));
+      const worker = new Worker(url);
+      await new Promise((resolve, reject) => {
+        worker.onmessage = resolve;
+        worker.onerror = ({ message }) => reject(new Error(message));
+        worker.postMessage([BUSY_MS, 40 * MEGABYTE]);
+      });
+      return () => worker.terminate();
+    },
+  };
+
+  globalThis.benchmark = {
+    describe: async () => ({
+      bridges: Object.keys(bridges),
+      libdivecomputerCommit: "0".repeat(40),
+    }),
+    async download(bridge, recording, speed, beforeEnd) {
+      const end = await bridges[bridge]();
+      if (speed === "original") {
+        await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
+      }
+      await beforeEnd?.();
+      end?.();
+    },
+  };
+</script>

@@ -7,6 +7,8 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
+import { limitTime } from "./limit-time.mjs";
+
 const LOAD_TIME_LIMIT = 60;
 
 const { values: options } = parseArgs({
@@ -205,17 +207,4 @@ async function attach(session, targetId) {
       });
     },
   };
-}
-
-/** Waits for a promise, but after so many seconds returns something else instead. */
-async function limitTime(promise, seconds, getInstead) {
-  let timer;
-  const limit = new Promise((resolve) => {
-    timer = setTimeout(resolve, seconds * 1000);
-  }).then(getInstead);
-  try {
-    return await Promise.race([promise, limit]);
-  } finally {
-    clearTimeout(timer);
-  }
 }

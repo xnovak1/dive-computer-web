@@ -1,0 +1,383 @@
+// Measures what a download costs with every bridge, and saves the raw numbers.
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import { parseArgs } from "node:util";
+
+import { chromium } from "playwright";
+import { build, preview } from "vite";
+
+import { limitTime } from "./limit-time.mjs";
+import { measureSizes } from "./measure-sizes.mjs";
+import { summarize } from "./statistics.mjs";
+
+/** How long a run may take in addition to the recording, in seconds. */
+const TIME_LIMIT = 60;
+/** What is measured in a run. */
+const MEASUREMENTS = {
+  totalTime: { statistic: "median", mustBePrecise: true },
+  // Chromium's clock for it only moves every 10 ms or so. That is as often too much as
+  // too little, so it cancels out in a mean, but not in a median.
+  cpuTime: { statistic: "mean", mustBePrecise: true },
+  // Depends on a single moment of the download, and so differs too much.
+  longestFreeze: { statistic: "median", mustBePrecise: false },
+  memory: { statistic: "median", mustBePrecise: true },
+};
+/** How long a new page is left alone, so that its start is not measured. */
+const SETTLE_MS = 500;
+/**
+ * How long the download is held while its memory is measured. Chromium reads it right
+ * away, but only answers seconds after a blocked worker is released.
+ */
+const MEMORY_PAUSE_MS = 500;
+
+const { values: options } = parseArgs({
+  options: {
+    output: { type: "string", default: "comparison/benchmark.json" },
+    recording: {
+      type: "string",
+      default: path.join(
+        import.meta.dirname,
+        "../test/recordings/shearwater-peregrine-2026-12-27.json",
+      ),
+    },
+    // Every bridge downloads this many times, and then until the results are precise.
+    repeats: { type: "string", default: "30" },
+    "max-repeats": { type: "string", default: "100" },
+    // How far a 95% confidence interval may reach from the typical value, in percent.
+    precision: { type: "string", default: "4" },
+    // Another page only stands in for it in the test of this command.
+    page: { type: "string", default: "benchmark/index.html" },
+  },
+});
+const minRepeats = readNumber("repeats");
+const maxRepeats = Math.max(minRepeats, readNumber("max-repeats"));
+const precision = readNumber("precision");
+const output = path.resolve(options.output);
+const recordingPath = path.resolve(options.recording);
+const recording = JSON.parse(readFileSync(recordingPath, "utf8"));
+
+process.chdir(path.join(import.meta.dirname, ".."));
+const buildDir = mkdtempSync(path.join(os.tmpdir(), "benchmark-"));
+let server;
+try {
+  const sizes = await measureSizes();
+  // Built like for an application, because a development server loads files differently.
+  await build({
+    configFile: "demo/vite.config.ts",
+    root: ".",
+    logLevel: "warn",
+    worker: { format: "es" },
+    build: {
+      outDir: buildDir,
+      emptyOutDir: false,
+      target: "esnext",
+      rollupOptions: { input: options.page },
+    },
+  });
+  server = await preview({
+    configFile: "demo/vite.config.ts",
+    root: ".",
+    logLevel: "warn",
+    build: { outDir: buildDir },
+  });
+  const url = new URL(options.page, server.resolvedUrls.local[0]).href;
+  const { bridges, libdivecomputerCommit, browser } = await withPage(
+    url,
+    async ({ page, browser }) => ({
+      ...(await page.evaluate(() => globalThis.benchmark.describe())),
+      browser: `Chromium ${browser.version()}`,
+    }),
+  );
+
+  const runs = [];
+  const summary = [];
+  for (const { speed, measure } of [
+    { speed: "original", measure: measureTimes },
+    { speed: "full", measure: measureTimes },
+    // On its own, because it interrupts the download.
+    { speed: "full", measure: measureMemory },
+  ]) {
+    const results = await repeat(bridges, speed, async (bridge) => ({
+      bridge,
+      speed,
+      ...(await withPage(url, (opened) => measure(opened, bridge, speed))),
+    }));
+    runs.push(...results.runs);
+    summary.push(...results.summary);
+    results.summary.forEach((entry) => console.log(formatSummary(entry)));
+  }
+  const isPrecise = arePrecise(summary);
+
+  const report = {
+    date: new Date().toISOString(),
+    browser,
+    machine: describeMachine(),
+    libdivecomputerCommit,
+    recording: path.basename(recordingPath),
+    settings: { minRepeats, maxRepeats, precisionPercent: precision },
+    // Whether every typical value that has to be precise is.
+    isPrecise,
+    sizes,
+    summary,
+    runs,
+  };
+  mkdirSync(path.dirname(output), { recursive: true });
+  writeFileSync(output, `${JSON.stringify(report, null, 2)}\n`);
+  console.log(`Saved the results to ${output}`);
+  if (!isPrecise) {
+    console.error(
+      `Some results are still not precise after ${maxRepeats} downloads. Close other programs, or raise --max-repeats`,
+    );
+    process.exitCode = 1;
+  }
+} finally {
+  await server?.close();
+  rmSync(buildDir, { recursive: true, force: true, maxRetries: 5 });
+}
+
+function readNumber(name) {
+  const value = Number(options[name]);
+  if (!(value > 0)) throw new Error(`--${name} has to be a positive number`);
+  return value;
+}
+
+/**
+ * Downloads with every bridge in turn, one download at a time, until the results are
+ * precise. When to stop must not depend on how the bridges compare (ADR 0001).
+ */
+async function repeat(bridges, speed, measure) {
+  const runs = [];
+  for (let round = 0; ; round++) {
+    // Each round starts with another bridge, so that none always has the same place.
+    const first = round % bridges.length;
+    for (const bridge of [
+      ...bridges.slice(first),
+      ...bridges.slice(0, first),
+    ]) {
+      runs.push(await measure(bridge));
+    }
+    const count = round + 1;
+    const summary = summarizeRuns(runs, bridges, speed);
+    console.log(`Finished round ${count} at ${speed} speed`);
+    if (count >= minRepeats && (arePrecise(summary) || count >= maxRepeats)) {
+      return { runs, summary };
+    }
+  }
+}
+
+function summarizeRuns(runs, bridges, speed) {
+  return bridges.flatMap((bridge) => {
+    const ofBridge = runs.filter((run) => run.bridge === bridge);
+    const measurements = Object.keys(MEASUREMENTS).filter(
+      (measurement) => measurement in ofBridge[0],
+    );
+    return measurements.map((measurement) => ({
+      bridge,
+      speed,
+      measurement,
+      ...summarize(
+        ofBridge.map((run) => run[measurement]),
+        MEASUREMENTS[measurement].statistic,
+        precision,
+      ),
+    }));
+  });
+}
+
+function arePrecise(summary) {
+  return summary.every(
+    ({ measurement, isPrecise }) =>
+      isPrecise || !MEASUREMENTS[measurement].mustBePrecise,
+  );
+}
+
+function formatSummary(entry) {
+  const { bridge, speed, measurement, runs, typicalValue, confidenceInterval } =
+    entry;
+  const format = (value) =>
+    measurement === "memory"
+      ? `${(value / 1e6).toFixed(1)} MB`
+      : `${value.toFixed(1)} ms`;
+  const interval = confidenceInterval
+    ? `${format(confidenceInterval.low)} to ${format(confidenceInterval.high)}`
+    : "unknown";
+  return `${bridge}, ${speed} speed, ${measurement}: ${format(typicalValue)} (95% confidence interval: ${interval}, ${runs} runs)`;
+}
+
+/** Leaves out the name of the computer, because the results are published. */
+function describeMachine() {
+  const processors = os.cpus();
+  return {
+    operatingSystem: `${os.type()} ${os.release()}`,
+    architecture: os.arch(),
+    processor: processors[0]?.model.trim() ?? "unknown",
+    logicalProcessors: processors.length,
+    memory: os.totalmem(),
+  };
+}
+
+/** Measures how long a download takes, and how busy it keeps the computer. */
+async function measureTimes(opened, bridge, speed) {
+  const { page, pageSession, browserSession } = opened;
+  await pageSession.send("Performance.enable");
+  const stopTracing = await startTracing(browserSession, ["toplevel"]);
+  const cpuTimeBefore = await readCpuTime(pageSession);
+  const totalTime = await download(page, bridge, speed);
+  const cpuTime = (await readCpuTime(pageSession)) - cpuTimeBefore;
+  return {
+    totalTime: round(totalTime),
+    cpuTime: round(cpuTime),
+    longestFreeze: round(findLongestFreeze(await stopTracing())),
+  };
+}
+
+/** Returns the CPU time that all threads of the page have used, workers included. */
+async function readCpuTime(pageSession) {
+  const { metrics } = await pageSession.send("Performance.getMetrics");
+  return metrics.find(({ name }) => name === "ProcessTime").value * 1000;
+}
+
+/**
+ * Returns the length of the longest task that the main thread of the page ran during
+ * the download. The page cannot react to anything while a task runs.
+ */
+function findLongestFreeze(events) {
+  const start = findMark(events, "download-start");
+  const end = findMark(events, "download-end");
+  const durations = events
+    .filter(
+      ({ ph, pid, tid }) =>
+        ph === "X" && pid === start.pid && tid === start.tid,
+    )
+    .map(({ ts, dur }) => Math.min(ts + dur, end.ts) - Math.max(ts, start.ts));
+  if (durations.length === 0) throw new Error("The trace has no tasks");
+  return Math.max(...durations) / 1000;
+}
+
+function findMark(events, name) {
+  const mark = events.find((event) => event.name === name);
+  if (!mark) throw new Error(`The trace has no ${name}`);
+  return mark;
+}
+
+/**
+ * Measures how much more memory the page uses at the end of a download than before it,
+ * while everything that the download needs is still there.
+ */
+async function measureMemory(
+  { page, pageSession, browserSession },
+  bridge,
+  speed,
+) {
+  const stopTracing = await startTracing(browserSession, [
+    "disabled-by-default-memory-infra",
+  ]);
+  const requestDump = async () => {
+    await pageSession.send("HeapProfiler.collectGarbage");
+    await browserSession.send("Tracing.requestMemoryDump", {
+      levelOfDetail: "background",
+    });
+  };
+  await requestDump();
+  let secondDump;
+  await page.exposeFunction("measureMemory", async () => {
+    secondDump = requestDump();
+    await page.waitForTimeout(MEMORY_PAUSE_MS);
+  });
+  await download(page, bridge, speed);
+  await secondDump;
+
+  const events = await stopTracing();
+  const { pid } = findMark(events, "download-start");
+  const footprints = events
+    .filter((event) => event.pid === pid && event.args.dumps?.process_totals)
+    .sort((a, b) => a.ts - b.ts)
+    .map(({ args }) =>
+      Number.parseInt(args.dumps.process_totals.private_footprint_bytes, 16),
+    );
+  if (footprints.length !== 2) {
+    throw new Error(`The trace has ${footprints.length} memory dumps, not 2`);
+  }
+  return { memory: footprints[1] - footprints[0] };
+}
+
+/** Runs a download, and returns how long it took in milliseconds. */
+async function download(page, bridge, speed) {
+  // Passed on its own, so that this is not measured.
+  const recordingHandle = await page.evaluateHandle((data) => data, recording);
+  const timeLimit = recording.operations.at(-1).end / 1000 + TIME_LIMIT;
+  return limitTime(
+    page.evaluate(
+      async ([bridge, recording, speed]) => {
+        const { benchmark, measureMemory, performance } = globalThis;
+        performance.mark("download-start");
+        const start = performance.now();
+        await benchmark.download(bridge, recording, speed, measureMemory);
+        const totalTime = performance.now() - start;
+        performance.mark("download-end");
+        return totalTime;
+      },
+      [bridge, recordingHandle, speed],
+    ),
+    timeLimit,
+    () => {
+      throw new Error(`${bridge} did not end within ${timeLimit} seconds`);
+    },
+  );
+}
+
+/** Returns a function that ends the trace and returns its events. */
+async function startTracing(browserSession, categories) {
+  const events = [];
+  browserSession.on("Tracing.dataCollected", ({ value }) => {
+    for (const event of value) events.push(event);
+  });
+  await browserSession.send("Tracing.start", {
+    transferMode: "ReportEvents",
+    traceConfig: {
+      includedCategories: ["blink.user_timing", ...categories],
+      excludedCategories: ["*"],
+      // Without the ones that Chromium would add at regular intervals.
+      memoryDumpConfig: { triggers: [] },
+    },
+  });
+  return async () => {
+    const complete = new Promise((resolve) =>
+      browserSession.once("Tracing.tracingComplete", resolve),
+    );
+    await browserSession.send("Tracing.end");
+    await complete;
+    return events;
+  };
+}
+
+/** Opens the page in a new browser, so that no run can affect a later one. */
+async function withPage(url, action) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.waitForTimeout(SETTLE_MS);
+    return await action({
+      browser,
+      page,
+      pageSession: await page.context().newCDPSession(page),
+      browserSession: await browser.newBrowserCDPSession(),
+    });
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Rounds milliseconds to what browsers measure. */
+function round(milliseconds) {
+  return Math.round(milliseconds * 10) / 10;
+}
