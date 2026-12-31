@@ -17,6 +17,8 @@ button.onclick = async () => {
 };
 ```
 
+The library loads a `.wasm` file, which [some bundlers](#the-wasm-file) need a setting for, such as Angular's.
+
 `downloadDives` opens the browser's device picker, so call it and start the loop in a click handler. Dives arrive newest first. If a download fails, the dives it already delivered are still good, but older ones may be missing.
 
 ### Progress and cancelling
@@ -177,6 +179,45 @@ The serial transport follows libdivecomputer's code, but has never been tested w
 
 A [recording](#recordings) of a download helps a lot, also if the download fails.
 
+### The `.wasm` file
+
+The library loads `libdivecomputer.wasm` from next to the JavaScript that contains the library. Vite puts it there without any setup. Other bundlers may not, and then every function that needs the file fails, because it could not be loaded. No special headers are needed, so plain static hosting such as GitHub Pages works.
+
+If the file is somewhere else, say where before calling anything else. A relative URL is relative to the page, or to its `<base href>` if it has one, as in Angular applications:
+
+```ts
+import { setWasmUrl } from "dive-computer-web";
+
+setWasmUrl("assets/libdivecomputer.wasm");
+```
+
+The file has to come from the same version of the package as the JavaScript.
+
+#### Angular
+
+Angular's application builder (`@angular/build:application`) does not copy the file by itself. Add it to the `assets` of the `build` target in `angular.json`, together with its [licence](#licence):
+
+```json
+"assets": [
+  {
+    "glob": "libdivecomputer.{wasm,LICENSE.txt}",
+    "input": "node_modules/dive-computer-web/dist/wasm",
+    "output": "/"
+  }
+]
+```
+
+This is tested with Angular 22, in development and production builds and with `ng serve`. Two things to know:
+
+- **Angular does not add a hash to the name of the file,** unlike to the JavaScript. If your hosting lets browsers cache files for long, an update of this library can meet an old `.wasm` file. To avoid that, put the version into `output`, such as `/dive-computer-web-1.2.3`, and call `setWasmUrl("dive-computer-web-1.2.3/libdivecomputer.wasm")`, without a slash at the start.
+- **Angular's service worker only caches the files that it is told to.** To make the file available offline and update it together with the JavaScript, add `/libdivecomputer.wasm`, or its path if you changed `output`, to the `files` of the asset group in `ngsw-config.json` that has the JavaScript.
+
+## Licence
+
+The code of this library is under the [MIT License](LICENSE). `libdivecomputer.wasm` contains [libdivecomputer](https://github.com/libdivecomputer/libdivecomputer), which is under the LGPL, version 2.1 or later. Its licence text, with a link to the exact source code, is next to it in the package as `libdivecomputer.LICENSE.txt`.
+
+If you distribute the `.wasm` file with your application, include that text, and keep the file separate and not inlined into JavaScript, so that users can replace it ([ADR 0003](docs/adr/0003-mit-code-with-separate-lgpl-wasm.md)). To use your own build of libdivecomputer, build the `.wasm` file as described [below](#development) and replace the file with it.
+
 ## Development
 
 You need Node.js 22.13 or newer and Git. On Linux and macOS you also need Python 3.10 or newer, and on Linux `xz`. On Windows the build downloads its own Python, and all commands work in PowerShell.
@@ -197,15 +238,22 @@ git submodule update
 npm run build:wasm
 ```
 
-| Command              | What it does                                                           |
-| -------------------- | ---------------------------------------------------------------------- |
-| `npm run demo`       | Serves the demo page                                                   |
-| `npm test`           | Runs the tests, mostly in Chromium (`npx playwright install chromium`) |
-| `npm run lint`       | Runs ESLint                                                            |
-| `npm run format`     | Formats the code with Prettier                                         |
-| `npm run typecheck`  | Checks the types                                                       |
-| `npm run build`      | Builds the `.wasm` files and the package in `dist`                     |
-| `npm run durability` | Checks how every bridge copes with [faults](#durability)               |
+| Command                | What it does                                                           |
+| ---------------------- | ---------------------------------------------------------------------- |
+| `npm run demo`         | Serves the demo page                                                   |
+| `npm test`             | Runs the tests, mostly in Chromium (`npx playwright install chromium`) |
+| `npm run test:package` | [Tests the package](#the-package) in an Angular application            |
+| `npm run lint`         | Runs ESLint                                                            |
+| `npm run format`       | Formats the code with Prettier                                         |
+| `npm run typecheck`    | Checks the types                                                       |
+| `npm run build`        | Builds the `.wasm` files and the package in `dist`                     |
+| `npm run durability`   | Checks how every bridge copes with [faults](#durability)               |
+
+### The package
+
+`npm run test:package` packs the library like `npm publish` would, installs it in a copy of the small Angular application in `test/package/angular-app`, and opens that in Chromium. It uses the existing `.wasm` files, so run `npm run build:wasm` first. Angular 22 needs Node.js 22.22.3 or newer.
+
+Its `angular.json` has the setup that the [Angular section](#angular) describes, so change both together. The application uses the same builder and compiler settings as [GasPlanner](https://github.com/jirkapok/GasPlanner), which this library is made for. `npm pack` makes a file that can be installed in any other application, after `npm run build`.
 
 ### Updating libdivecomputer
 

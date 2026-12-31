@@ -2,6 +2,8 @@ node_modules/
 dist/
 .emsdk/
 build/
+.angular/
 src/wasm/*.js
 src/wasm/*.wasm
+src/wasm/*.LICENSE.txt
 .claude/worktrees/

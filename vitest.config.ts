@@ -36,6 +36,16 @@ export default defineConfig({
           environment: "node",
         },
       },
+      {
+        test: {
+          name: "package",
+          include: ["test/package/*.test.ts"],
+          environment: "node",
+          // Installing and building an Angular application takes a while.
+          testTimeout: 120_000,
+          hookTimeout: 300_000,
+        },
+      },
     ],
   },
 });
