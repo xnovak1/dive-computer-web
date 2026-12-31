@@ -1,7 +1,6 @@
+import type { DiveComputerErrorCode } from "../src/errors.js";
 import type { RecordedOperation } from "../src/recording.js";
 
-/** The timeout that libdivecomputer sets for Shearwater models. */
-const READ_TIMEOUT_MS = 3000;
 const LATE_MS = 2000;
 /** How long the read has been waiting when the download is cancelled. */
 const CANCEL_AFTER_MS = 100;
@@ -13,12 +12,16 @@ export interface FaultActions {
   cancel: () => void;
   /** Settles once the tab is hidden. */
   hideTab: () => Promise<void>;
+  /** Waits as long as the bridge told the transport to, so forever without a limit. */
+  waitForTimeout: () => Promise<void>;
 }
 
-/** Something that goes wrong with the connection or the page during a download. */
+/** Something that disturbs a download, caused on purpose in a replay. */
 export interface Fault {
   name: string;
   description: string;
+  /** The only way for a download to fail that explains this fault, if there is one. */
+  failure?: DiveComputerErrorCode | "cancelled";
   /**
    * Returns what the recording contains from the read at this position on, if the fault
    * happens during that read. Only how long each operation takes matters.
@@ -35,6 +38,7 @@ export const FAULTS: readonly Fault[] = [
   {
     name: "disconnect",
     description: "The connection is lost in the middle of a dive",
+    failure: "connectionLost",
     inject: (operations, position) => [
       { ...withoutData(operations[position]!), failure: "disconnected" },
       ...endSession(operations, "disconnected"),
@@ -51,13 +55,12 @@ export const FAULTS: readonly Fault[] = [
   {
     name: "lostData",
     description: "The last packet of a reply never arrives",
-    inject(operations, position) {
-      const read = withoutData(operations[position]!);
-      return [
-        { ...read, end: read.start + READ_TIMEOUT_MS, failure: "timeout" },
-        ...endSession(operations),
-      ];
-    },
+    failure: "timeout",
+    inject: (operations, position) => [
+      { ...withoutData(operations[position]!), failure: "timeout" },
+      ...endSession(operations),
+    ],
+    beforeRead: ({ waitForTimeout }) => waitForTimeout(),
   },
   {
     name: "hiddenTab",
@@ -69,6 +72,7 @@ export const FAULTS: readonly Fault[] = [
   {
     name: "cancel",
     description: "The download is cancelled while a read is waiting",
+    failure: "cancelled",
     inject: (operations, position) => [
       { ...withoutData(operations[position]!), failure: "cancelled" },
       ...endSession(operations),

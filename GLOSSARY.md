@@ -45,7 +45,7 @@ Running a **Download** against a **Recording** in place of a real **Dive compute
 _Avoid_: Simulation, emulation, mock
 
 **Fault**:
-Something that goes wrong with the connection or the page during a **Download**, caused on purpose in a **Replay** to see how a **Bridge** copes.
+Something that disturbs a **Download**, such as a lost connection, a hidden tab or a cancel, caused on purpose in a **Replay** to see how a **Bridge** copes.
 _Avoid_: Failure (what a **Download** can end with), error
 
 **Bridge**:

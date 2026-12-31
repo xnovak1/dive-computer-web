@@ -1,4 +1,4 @@
-// Runs the same connection faults against every bridge, and saves how each one copes.
+// Causes the same faults with every bridge, and saves how each one copes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -14,6 +14,7 @@ const { values: options } = parseArgs({
     output: { type: "string", default: "comparison/durability.json" },
     // In seconds, for the download with the fault and the one after it together.
     "time-limit": { type: "string", default: "60" },
+    // Another page only stands in for it in the test of this command.
     page: { type: "string", default: "/durability/index.html" },
   },
 });
@@ -38,13 +39,13 @@ try {
     page.call("describe"),
   );
 
-  // The bridges are independent of each other, so they can run at the same time.
+  // Every bridge has its own browser, so they can run at the same time.
   const results = await Promise.all(
     bridges.map(async (bridge) => {
       const ofBridge = [];
       for (const { name: fault } of faults) {
         const result = await check(url, bridge, fault);
-        console.log(describe(bridge, fault, result));
+        console.log(formatResult(bridge, fault, result));
         ofBridge.push({ bridge, fault, ...result });
       }
       return ofBridge;
@@ -63,23 +64,36 @@ try {
   mkdirSync(path.dirname(output), { recursive: true });
   writeFileSync(output, `${JSON.stringify(report, null, 2)}\n`);
   console.log(`Saved the results to ${output}`);
+  // A bridge that does not pass is a result, but one without a result is not.
+  if (report.results.some(({ outcome }) => outcome === "notTested")) {
+    console.error("Some faults could not be tested");
+    process.exitCode = 1;
+  }
 } finally {
   await server.close();
 }
 
-/** Every check gets its own browser, so that a bridge that hangs affects no other. */
-function check(url, bridge, fault) {
-  return withPage(url, (page) =>
-    limitTime(page.call("check", bridge, fault), timeLimit, () => ({
-      passed: false,
-      outcome: "hung",
-      problem: `It did not end within ${timeLimit} seconds`,
-    })),
-  );
+/**
+ * Every check gets its own browser, so that a bridge that hangs affects no other. If the
+ * check itself fails, the bridge is not to blame, so it neither passes nor fails.
+ */
+async function check(url, bridge, fault) {
+  try {
+    return await withPage(url, (page) =>
+      limitTime(page.call("check", bridge, fault), timeLimit, () => ({
+        passed: false,
+        outcome: "hung",
+        problem: `It did not end within ${timeLimit} seconds`,
+      })),
+    );
+  } catch (error) {
+    return { outcome: "notTested", problem: error.message };
+  }
 }
 
-function describe(bridge, fault, { passed, outcome, problem }) {
-  const verdict = `${passed ? "pass" : "FAIL"}  ${bridge}, ${fault}: ${outcome}`;
+function formatResult(bridge, fault, { passed, outcome, problem }) {
+  const label = passed === undefined ? "????" : passed ? "pass" : "FAIL";
+  const verdict = `${label}  ${bridge}, ${fault}: ${outcome}`;
   return problem ? `${verdict}. ${problem}` : verdict;
 }
 

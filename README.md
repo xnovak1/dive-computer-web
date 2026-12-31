@@ -205,7 +205,7 @@ npm run build:wasm
 | `npm run format`     | Formats the code with Prettier                                         |
 | `npm run typecheck`  | Checks the types                                                       |
 | `npm run build`      | Builds the `.wasm` files and the package in `dist`                     |
-| `npm run durability` | Checks how every bridge copes with [connection faults](#durability)    |
+| `npm run durability` | Checks how every bridge copes with [faults](#durability)               |
 
 ### Updating libdivecomputer
 
@@ -256,8 +256,8 @@ The worker bridge needs no suspending at all, because libdivecomputer may block 
 | `hiddenTab`  | The tab is hidden until the download has ended                  |
 | `cancel`     | The download is cancelled while a read is waiting               |
 
-- **A bridge passes** if the download delivers every dive or fails with a clear error, which is a `DiveComputerError` or the reason of the signal after a cancel. After that, a download without a fault has to work on the same page.
-- **A bridge that hangs fails** after 60 seconds, which `npm run durability -- --time-limit 30` changes. Every check has its own browser, so not even a blocked page holds up the others.
+- **A bridge passes** if the download delivers every dive or fails with a clear error, which is a `DiveComputerError` that fits the fault, or the reason of the signal after a cancel. A cancel must not hide any other error. After that, a download without a fault has to work on the same page.
+- **A bridge that hangs fails** after 60 seconds, which `npm run durability -- --time-limit 30` changes. Every check has its own browser, so not even a blocked page holds up the others. If a fault could not be caused, for example because the tab stayed visible, the outcome is `notTested`, and the command fails after saving the results.
 - **Every bridge gets exactly the same fault,** because it is written into the recording of the real Peregrine, always at the same read. The replay fails if a bridge reacts differently from what libdivecomputer does in that case. It runs at full speed, except for 20 operations from the fault on.
 - **The tab is really hidden,** by minimising its window, so the browser slows down its timers to about one per second. The replay uses such timers, too, so its packets arrive later than those of a real dive computer would. The tab is only hidden for a few seconds. Chrome slows down timers even more after 5 minutes, which is not tested.
 

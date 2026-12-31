@@ -1,29 +1,29 @@
 /// <reference types="vite/client" />
 import type { Recording } from "../src/recording.js";
 
-const PATH = "../test/recordings/shearwater-peregrine-2026-12-27.json";
-
 const RECORDINGS = import.meta.glob<Recording>(
   "../test/recordings/shearwater-peregrine-2026-12-27.json",
   { eager: true, import: "default" },
 );
-const EXPECTED_DIVES = import.meta.glob<ExpectedDive[]>(
+const DIVES_OF_RECORDINGS = import.meta.glob<ExpectedDive[]>(
   "../test/recordings/shearwater-peregrine-2026-12-27.dives.json",
   { eager: true, import: "default" },
 );
 
-/** A dive that a complete download has to deliver. */
+/** A dive that a download has to deliver unless it fails. */
 export interface ExpectedDive {
   id: string;
   /** In hexadecimal. */
   rawData: string;
 }
 
-/** The recording that every fault is injected into. It contains one long dive. */
-export const RECORDING = RECORDINGS[PATH]!;
-export const RECORDING_NAME = PATH.slice(PATH.lastIndexOf("/") + 1);
+const [[path, recording]] = Object.entries(RECORDINGS) as [[string, Recording]];
 
-export const DIVES = EXPECTED_DIVES[PATH.replace(/\.json$/, ".dives.json")]!;
+/** The recording that every fault is injected into. It contains one long dive. */
+export const RECORDING = recording;
+export const RECORDING_NAME = path.slice(path.lastIndexOf("/") + 1);
+
+export const DIVES = Object.values(DIVES_OF_RECORDINGS)[0]!;
 
 /**
  * The operation of the recording at which every fault happens. It reads the last packet
