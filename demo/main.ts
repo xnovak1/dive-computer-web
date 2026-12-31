@@ -111,7 +111,7 @@ function explainObstacle(model: ListedModel): string {
   }
   // The browser has none of these. Any of them would do.
   const missing = findReachableTransports(model).map(
-    ({ transport }) => TRANSPORT_NAMES[transport],
+    ({ deviceApiName }) => deviceApiName,
   );
   return `This browser lacks ${missing.join(" or ")}`;
 }
@@ -172,20 +172,24 @@ async function download(model: Model): Promise<void> {
         );
     for await (const dive of dives) {
       diveList.append(createDiveItem(dive));
-      downloadStatus.textContent = `Downloading… ${++count} dives so far`;
+      downloadStatus.textContent = `Downloading… ${formatCount(++count)} so far`;
     }
-    downloadStatus.textContent = `Download complete: ${count} dives`;
+    downloadStatus.textContent = `Download complete: ${formatCount(count)}`;
   } catch (error) {
     if (controller.signal.aborted) {
-      downloadStatus.textContent = `Download cancelled after ${count} dives`;
+      downloadStatus.textContent = `Download cancelled after ${formatCount(count)}`;
     } else {
       console.error(error);
-      downloadStatus.textContent = `Download failed after ${count} dives. ${describeError(error)}`;
+      downloadStatus.textContent = `Download failed after ${formatCount(count)}. ${describeError(error)}`;
     }
   } finally {
     runningDownload.hidden = true;
     setControlsDisabled(false);
   }
+}
+
+function formatCount(dives: number): string {
+  return dives === 1 ? "1 dive" : `${dives} dives`;
 }
 
 function describeDiveComputer(

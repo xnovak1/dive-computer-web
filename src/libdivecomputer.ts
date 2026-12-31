@@ -130,7 +130,7 @@ export function createDownloadError(status: number, cause?: unknown): Error {
     case DC_STATUS.NODEVICE:
       return new DiveComputerError(
         "connectionFailed",
-        `Could not open the serial port. Another program may be using it (${detail})`,
+        "Could not open the serial port. Another program may be using it",
         options,
       );
     case DC_STATUS.IO:

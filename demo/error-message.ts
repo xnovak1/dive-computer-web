@@ -9,7 +9,7 @@ export const ERROR_MESSAGES: Record<DiveComputerErrorCode, string> = {
   noDiveComputerChosen:
     "No dive computer was chosen. If yours was not in the list, check its cable, or that Bluetooth is turned on, on the dive computer as well as on this computer.",
   connectionFailed:
-    "Could not connect to the dive computer. Unplug its cable and plug it in again, or turn Bluetooth on the dive computer off and on again. Then try again.",
+    "Could not connect to the dive computer. Close any other program that may be using it. Unplug its cable and plug it in again, or turn Bluetooth on the dive computer off and on again. Then try again.",
   connectionLost:
     "The connection to the dive computer was lost. Check its cable, or keep it close to this computer. Before you try again, you may have to turn Bluetooth on the dive computer off and on again.",
   timeout:

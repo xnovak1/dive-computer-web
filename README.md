@@ -247,7 +247,7 @@ The worker bridge needs no suspending at all, because libdivecomputer may block 
 
 The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one. It also contains what had arrived when a read failed, the settings and signals of a serial port, and the control requests to a USB device.
 
-To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
+To keep a recording short, limit it to the newest dives. Some dive computers, such as the Peregrine, send their whole list of dives first. The recording then still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
 
 In tests, a recording can stand in for the dive computer:
 
