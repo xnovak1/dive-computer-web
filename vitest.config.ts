@@ -1,7 +1,14 @@
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import type { BrowserCommand } from "vitest/node";
+
+import { ISOLATION_HEADERS } from "./demo/isolation-headers.js";
+
+/** Tells how many web workers the page of the test has, blocked or not. */
+const countWorkers: BrowserCommand<[]> = ({ page }) => page.workers().length;
 
 export default defineConfig({
+  server: { headers: ISOLATION_HEADERS },
   test: {
     include: ["test/**/*.test.ts"],
     browser: {
@@ -14,6 +21,7 @@ export default defineConfig({
         contextOptions: { timezoneId: "Asia/Kathmandu" },
       }),
       instances: [{ browser: "chromium" }],
+      commands: { countWorkers },
     },
   },
 });

@@ -192,6 +192,7 @@ libdivecomputer waits for bytes, but browser transports cannot wait. A bridge so
 | -------- | ------------------------------- | -------------- |
 | JSPI     | `libdivecomputer.wasm`          | Yes            |
 | Asyncify | `libdivecomputer-asyncify.wasm` | No             |
+| Worker   | `libdivecomputer-worker.wasm`   | No             |
 
 The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify bridge needs no such browser feature, because Emscripten rewrites the code so that it can save its call stack, return to the browser and continue later. That makes the code larger and slower, depending on these settings in `scripts/build-wasm.mjs`:
 
@@ -199,7 +200,14 @@ The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify brid
 - **`ASYNCIFY_IGNORE_INDIRECT`** is off, which is the default. Turning it on would keep the file at 344 KB, but downloads would fail: libdivecomputer calls its drivers and the transport through function pointers, and those functions would not be rewritten. This also means that functions that never wait, such as parsers, are rewritten, because Emscripten cannot tell them apart.
 - **`ASYNCIFY_ONLY`, `ASYNCIFY_REMOVE` and `ASYNCIFY_ADD`** are not used. They could make the file smaller by listing functions by hand, but one mistake breaks a driver, and only the Peregrine's can be tested.
 - **`ASYNCIFY_STACK_SIZE`** is 64 KB instead of the default 4 KB. It limits the saved call stack, and has no effect on the file size. Replays of the recordings in `test/recordings` need less than 400 bytes, but other drivers may need more. When the space runs out, the download usually hangs, with an error only in the console.
-- **`-Os`** is used for both builds. With `-O3`, the Asyncify build grows by another 1%.
+- **`-Os`** is used for every build. With `-O3`, the Asyncify build grows by another 1%.
+
+The worker bridge needs no suspending at all, because libdivecomputer may block inside a web worker. Its `.wasm` file is as small as that of the JSPI bridge, but the bridge has other costs:
+
+- **The page has to be cross-origin isolated**, because browsers only share memory between threads on such a page. That takes the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which `npm run demo` and the tests send. Without them, a download with this bridge fails with an error that names them.
+- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write and sleep, and each time libdivecomputer checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
+- **Each download starts its own worker**, which ends with the download, also after a cancel or a failure. If the page itself fails because of a bug, Chrome takes 2 seconds to end a blocked worker.
+- **The build is loaded twice**, in the worker for the download and in the page for parsing the dives.
 
 ### Recordings
 

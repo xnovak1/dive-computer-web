@@ -3,12 +3,19 @@ import type { DiveTime } from "../parse.js";
 /** Address in the WebAssembly memory. Zero is the null pointer. */
 export type Pointer = number;
 
-/** The functions that wasm/download.c calls. A status is a dc_status_t. */
+/**
+ * The functions that wasm/download.c calls. A status is a dc_status_t. Only a build
+ * that can suspend the WebAssembly code waits for a promise.
+ */
 export interface DownloadImports {
   setTimeout(milliseconds: number): number;
-  read(data: Pointer, size: number, actualOut: Pointer): Promise<number>;
-  write(data: Pointer, size: number): Promise<number>;
-  sleep(milliseconds: number): Promise<number>;
+  read(
+    data: Pointer,
+    size: number,
+    actualOut: Pointer,
+  ): number | Promise<number>;
+  write(data: Pointer, size: number): number | Promise<number>;
+  sleep(milliseconds: number): number | Promise<number>;
   purge(direction: number): number;
   onDive(data: Pointer, size: number, id: Pointer, idSize: number): void;
   onProgress(fraction: number): void;
@@ -70,8 +77,9 @@ export interface LibdivecomputerModule {
   HEAPU8: Uint8Array<ArrayBuffer>;
   UTF8ToString(string: Pointer): string;
   /**
-   * Calls a function that can suspend. Only this returns a promise in every
-   * build, because the exports themselves do not when Asyncify suspends them.
+   * Calls a function that can suspend. Only this returns a promise in every build
+   * that suspends, because the exports themselves do not with Asyncify. A build
+   * that cannot suspend returns the result itself.
    */
   ccall(
     name: "dcw_download",
@@ -79,7 +87,7 @@ export interface LibdivecomputerModule {
     argTypes: ["number", "number"],
     args: [descriptor: Pointer, transport: number],
     options: { async: true },
-  ): Promise<number>;
+  ): number | Promise<number>;
   getValue(address: Pointer, type: "*"): Pointer;
   setValue(address: Pointer, value: number, type: "i32"): void;
   stackAlloc(bytes: number): Pointer;

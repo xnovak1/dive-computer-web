@@ -9,7 +9,7 @@ import type { OpenTransport } from "../transport.js";
  * transport, which cannot wait (ADR 0001).
  */
 export interface Bridge {
-  /** Throws a clear error if the bridge cannot run in this browser. */
+  /** Throws a clear error if the bridge cannot run in this browser or page. */
   assertSupported(): void;
   /**
    * Loads the WebAssembly build made for this bridge. A download also parses the
@@ -21,14 +21,19 @@ export interface Bridge {
    * connecting, because a dive computer that is disconnected without
    * libdivecomputer's closing message may refuse to connect again.
    */
-  prepare(model: Model): Promise<RunDownload>;
+  prepare(model: Model): Promise<PreparedDownload>;
 }
 
-/**
- * Runs the prepared download, once. Settles when libdivecomputer has ended its
- * session with the dive computer, and leaves the transport open.
- */
-export type RunDownload = (request: DownloadRequest) => Promise<void>;
+/** Has to be either run or discarded, once. */
+export interface PreparedDownload {
+  /**
+   * Settles when libdivecomputer has ended its session with the dive computer,
+   * and leaves the transport open.
+   */
+  run(request: DownloadRequest): Promise<void>;
+  /** Releases what was loaded, if the download cannot run after all. */
+  discard(): void;
+}
 
 /** A dive as the dive computer delivers it, before it is parsed. */
 export type RawDive = Omit<Dive, "parsed">;

@@ -4,13 +4,23 @@ import type { DeviceApi } from "../../src/support.js";
 
 /** Makes the browser look like one without JSPI until the test has finished. */
 export function removeJspi(): void {
-  const suspending = Object.getOwnPropertyDescriptor(
-    WebAssembly,
-    "Suspending",
-  )!;
-  Reflect.deleteProperty(WebAssembly, "Suspending");
+  removeProperty(WebAssembly, "Suspending");
+}
+
+/**
+ * Makes the page look like one without the headers for cross-origin isolation until
+ * the test has finished.
+ */
+export function removeIsolation(): void {
+  removeProperty(globalThis, "crossOriginIsolated");
+  removeProperty(globalThis, "SharedArrayBuffer");
+}
+
+function removeProperty(object: object, name: string): void {
+  const original = Object.getOwnPropertyDescriptor(object, name)!;
+  Reflect.deleteProperty(object, name);
   onTestFinished(() => {
-    Object.defineProperty(WebAssembly, "Suspending", suspending);
+    Object.defineProperty(object, name, original);
   });
 }
 

@@ -144,7 +144,7 @@ async function* deliverDives(
     );
   }
   isDownloading = true;
-  const { runDownload, parse, transport } = await prepareAndConnect(
+  const { download, parse, transport } = await prepareAndConnect(
     bridge,
     choose,
     model,
@@ -166,26 +166,27 @@ async function* deliverDives(
   let diveComputer: DiveComputerDetails = {};
   let knownDiveId: string | undefined;
   let newestDiveId: string | undefined;
-  const finished = runDownload({
-    transport,
-    onDive(dive) {
-      arrived.push(dive);
-      newestDiveId ??= dive.id;
-      // Decided here and not in the loop below, so that a replay stops at the
-      // same point as its recording.
-      if (++arrivedCount >= maxDives) stopRequested = true;
-      wake();
-    },
-    onProgress: (fraction) =>
-      callApplication(() => options.onProgress?.(fraction)),
-    findDiveToStopAt(details) {
-      diveComputer = details;
-      callApplication(() => options.onDiveComputer?.(details));
-      knownDiveId = marker && findKnownDive(marker, model, details);
-      return knownDiveId;
-    },
-    isCancelled: () => stopRequested || (signal?.aborted ?? false),
-  })
+  const finished = download
+    .run({
+      transport,
+      onDive(dive) {
+        arrived.push(dive);
+        newestDiveId ??= dive.id;
+        // Decided here and not in the loop below, so that a replay stops at the
+        // same point as its recording.
+        if (++arrivedCount >= maxDives) stopRequested = true;
+        wake();
+      },
+      onProgress: (fraction) =>
+        callApplication(() => options.onProgress?.(fraction)),
+      findDiveToStopAt(details) {
+        diveComputer = details;
+        callApplication(() => options.onDiveComputer?.(details));
+        knownDiveId = marker && findKnownDive(marker, model, details);
+        return knownDiveId;
+      },
+      isCancelled: () => stopRequested || (signal?.aborted ?? false),
+    })
     .finally(() => transport.close())
     .finally(() => {
       // Not when the loop ends, because an application may never finish it.
@@ -228,10 +229,15 @@ async function prepareAndConnect(
   // Comes before anything else is awaited, because browsers only show the
   // device picker shortly after a user action.
   const chosen = await choose();
-  const runDownload = await bridge.prepare(model);
-  const parse = await prepareParser(model, bridge.loadLibdivecomputer);
-  signal?.throwIfAborted();
-  return { runDownload, parse, transport: await connect(chosen) };
+  const download = await bridge.prepare(model);
+  try {
+    const parse = await prepareParser(model, bridge.loadLibdivecomputer);
+    signal?.throwIfAborted();
+    return { download, parse, transport: await connect(chosen) };
+  } catch (error) {
+    download.discard();
+    throw error;
+  }
 }
 
 async function connect(chosen: ChosenDiveComputer): Promise<OpenTransport> {
