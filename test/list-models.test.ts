@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { downloadDives, listModels } from "../src/index.js";
+import { downloadDives, listModels, listTransports } from "../src/index.js";
 import {
   ALL_DEVICE_APIS,
   offerDeviceApis,
@@ -51,6 +51,19 @@ test("lists no obstacle for a model that this browser can download from", async 
 });
 
 test.each([
+  { api: "hid", vendor: "Suunto", product: "EON Steel" },
+  { api: "usb", vendor: "Atomic Aquatics", product: "Cobalt" },
+  { api: "usb", vendor: "Atomic Aquatics", product: "Cobalt 2" },
+] as const)(
+  "lists no obstacle for the $vendor $product, whose transport is experimental",
+  async ({ api, vendor, product }) => {
+    offerDeviceApis(api);
+
+    expect(await findModel(vendor, product)).not.toHaveProperty("obstacle");
+  },
+);
+
+test.each([
   {
     title: "a Bluetooth model in a browser without device APIs",
     vendor: "Shearwater",
@@ -66,24 +79,31 @@ test.each([
     obstacle: "unsupportedBrowser",
   },
   {
-    title: "a model whose transport the library does not support yet",
+    title: "a USB HID model in a browser with only the other device APIs",
+    vendor: "Suunto",
+    product: "EON Steel",
+    apis: ["bluetooth", "serial", "usb"] as const,
+    obstacle: "unsupportedBrowser",
+  },
+  {
+    title: "a serial model in a browser with only the other device APIs",
     vendor: "Suunto",
     product: "Vyper",
-    apis: ALL_DEVICE_APIS,
-    obstacle: "unsupportedTransport",
+    apis: ["bluetooth", "hid", "usb"] as const,
+    obstacle: "unsupportedBrowser",
   },
   {
     title: "a Bluetooth model whose Bluetooth service is not known",
-    vendor: "Suunto",
-    product: "EON Steel",
+    vendor: "Aqualung",
+    product: "i330R",
     apis: ALL_DEVICE_APIS,
     obstacle: "unsupportedTransport",
   },
   {
     title:
       "a model that no browser could help with, in one without device APIs",
-    vendor: "Suunto",
-    product: "Vyper",
+    vendor: "Uwatec",
+    product: "Smart Pro",
     apis: [],
     obstacle: "unsupportedTransport",
   },
@@ -107,6 +127,17 @@ test.each([
     });
   },
 );
+
+test("lists no obstacle for a model that only an experimental transport can reach", async () => {
+  offerDeviceApis("serial");
+  expect(listTransports()).toContainEqual({
+    transport: "serial",
+    browserSupport: true,
+    librarySupport: "experimental",
+  });
+
+  expect(await findModel("Suunto", "Vyper")).not.toHaveProperty("obstacle");
+});
 
 test("fails clearly in a browser without JSPI", async () => {
   removeJspi();

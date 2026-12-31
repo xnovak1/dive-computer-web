@@ -83,21 +83,21 @@ try {
 }
 ```
 
-| Code                   | What went wrong                                                                                                                               |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unsupportedBrowser`   | The browser lacks Web Bluetooth or JSPI. Web Bluetooth is also missing when the page was not loaded over HTTPS.                               |
-| `unsupportedTransport` | This library cannot connect to the model yet, in any browser.                                                                                 |
-| `noDiveComputerChosen` | The diver closed the device picker, or the browser could not look for dive computers. Only the message of the `cause` says which.             |
-| `connectionFailed`     | The connection could not be opened.                                                                                                           |
-| `connectionLost`       | The connection broke during the download.                                                                                                     |
-| `timeout`              | The dive computer stopped answering.                                                                                                          |
-| `protocolError`        | The dive computer answered in an unexpected way, for example because it is another model.                                                     |
-| `unreadableData`       | The dive computer sent unreadable data, or `parseDive` got unreadable raw dive data. One unreadable dive does not make a whole download fail. |
-| `downloadRunning`      | Another download is still running, which goes on. Only one can run at a time.                                                                 |
+| Code                   | What went wrong                                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unsupportedBrowser`   | The browser lacks JSPI, or the device API for the model, such as Web Bluetooth. Device APIs are also missing when the page was not loaded over HTTPS. |
+| `unsupportedTransport` | This library cannot connect to the model yet, in any browser.                                                                                         |
+| `noDiveComputerChosen` | The diver closed the device picker, or the browser could not look for dive computers. Only the message of the `cause` says which.                     |
+| `connectionFailed`     | The connection could not be opened.                                                                                                                   |
+| `connectionLost`       | The connection broke during the download.                                                                                                             |
+| `timeout`              | The dive computer stopped answering.                                                                                                                  |
+| `protocolError`        | The dive computer answered in an unexpected way, for example because it is another model.                                                             |
+| `unreadableData`       | The dive computer sent unreadable data, or `parseDive` got unreadable raw dive data. One unreadable dive does not make a whole download fail.         |
+| `downloadRunning`      | Another download is still running, which goes on. Only one can run at a time.                                                                         |
 
 - **Cancelling** is not in the list, because it rejects with the reason of the signal, which is an `AbortError` by default.
 - **Any other error** is unexpected, for example when the `.wasm` file could not be loaded.
-- **Trying again** needs no page reload: call `downloadDives` again in a click handler. After `connectionLost` and `connectionFailed`, tell the diver to turn Bluetooth on the dive computer off and on again if it cannot be reached. When the connection breaks, the Peregrine does not notice that the download has ended, and it has refused a new connection after that. Trying again after a lost connection has not been tested with a real dive computer yet.
+- **Trying again** needs no page reload: call `downloadDives` again in a click handler. After `connectionLost` and `connectionFailed`, tell the diver to turn Bluetooth on the dive computer off and on again if it cannot be reached, or to unplug its cable and plug it in again. When the connection breaks, the Peregrine does not notice that the download has ended, and it has refused a new connection after that. Trying again after a lost connection has not been tested with a real dive computer yet.
 
 ### Parsed dives
 
@@ -145,15 +145,37 @@ for (const { transport, browserSupport, librarySupport } of listTransports()) {
 | Transport | What it is           | Device API    | `librarySupport` |
 | --------- | -------------------- | ------------- | ---------------- |
 | `ble`     | Bluetooth Low Energy | Web Bluetooth | `"full"`         |
-| `serial`  | Serial               | Web Serial    | `"none"`         |
-| `usbhid`  | USB HID              | WebHID        | `"none"`         |
-| `usb`     | USB                  | WebUSB        | `"none"`         |
+| `serial`  | Serial               | Web Serial    | `"experimental"` |
+| `usbhid`  | USB HID              | WebHID        | `"experimental"` |
+| `usb`     | USB                  | WebUSB        | `"experimental"` |
 
 In a browser without JSPI nothing works, whatever its device APIs. `listModels` and `listTransports` then fail with `unsupportedBrowser`, like a download.
 
 ### Models
 
-So far it can only attempt Shearwater models over Bluetooth, and needs a browser with Web Bluetooth and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
+So far it can attempt models over these transports:
+
+- **Bluetooth:** Shearwater models only.
+- **Serial, experimental:** all models with this transport, such as the Suunto Vyper and the Mares Puck. See [below](#serial-models).
+- **USB HID, experimental:** the Suunto and Scubapro models with this transport, such as the Suunto EON Steel and the Scubapro G2. It follows libdivecomputer's code, but has never been tested with a real dive computer. The browser's device picker shows every plugged-in dive computer of the chosen vendor with this transport. On Linux, the user also needs permission to use the device, usually through a udev rule. Without it, the download fails with `connectionFailed`.
+- **USB, experimental:** the Atomic Aquatics Cobalt and Cobalt 2. It follows libdivecomputer's code, but has never been tested with a real dive computer. Both look the same to the browser, and `onDiveComputer` tells which one it is. On Linux, the user needs the same permission as for USB HID. On Windows, browsers can only open a USB device that uses the WinUSB driver.
+
+It needs a browser with the device API for the transport and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
+
+A model with several transports uses Bluetooth if it can, then serial, then USB HID. For example, the Heinrichs Weikamp OSTC 4 uses serial, because its Bluetooth service is not known to this library yet.
+
+#### Serial models
+
+The serial transport follows libdivecomputer's code, but has never been tested with a real dive computer.
+
+- **The device picker shows every serial port** of the computer, because libdivecomputer does not know which cables belong to a model. The diver has to know which one it is.
+- **`connectionFailed`** often means that another program is using the port. On Linux, it can also mean that the user may not use serial ports, which usually takes membership of the group `dialout` or `uucp`.
+- **The serial settings can only be changed by opening the port again,** which is a limit of Web Serial. A few models need that during a download, such as the Suunto D9 and the Cressi Edy. DTR and RTS are then off for a moment, which can cut the power of the cable, and anything that arrives meanwhile is lost. The library then waits 100 ms, which is an estimate, and ignores what arrives by then, because a cable can send anything while it starts. If a download from such a model fails, this is the first thing to suspect.
+- **The Cochran models will probably not work,** except for the Commander TM. They change the speed right after a command, and the answer starts while the port is closed or the library waits.
+- **The page must stay visible during the download,** so ask the diver not to switch tabs or minimise the window. Browsers slow down the timers of a hidden page to about one per second, but some models need shorter waits. The answer of the Suunto Vyper, for example, is lost if RTS is not cleared within half a second after the command, and the download then fails with `timeout`.
+- **What Web Serial does not have:** 5 or 6 data bits, 1.5 stop bits, mark and space parity, and XON/XOFF flow control. No driver in libdivecomputer uses them.
+
+A [recording](#recordings) of a download helps a lot, also if the download fails.
 
 ## Development
 
@@ -189,6 +211,7 @@ npm run build:wasm
 Every Monday, the "Update libdivecomputer" workflow checks whether libdivecomputer's main branch has new commits. If it has, it opens a pull request that updates the pinned commit and lists the new commits and the added or removed models. To check at any other time, start the workflow by hand on the Actions page.
 
 - **Merging:** review the pull request and merge it by hand. Its title starts with `fix:`, or with `feat:` if models were added, so that the merge leads to a new version once publishing is on.
+- **If the test of the USB IDs fails,** libdivecomputer knows other USB HID or USB devices than before. Copy the change to `src/transports/usb-ids.ts`.
 - **While it is open,** the next run updates it instead of opening another one. Commits that you pushed to its branch are kept, but changes to its title and description are not. It also merges `main` into the branch, unless a workflow file changed there, which a workflow may not be allowed to push. In that case, use "Update branch" on the pull request.
 - **If you close it without merging,** the next run opens a new one, starting from `main`. That also helps when a run fails because `main` cannot be merged into the branch.
 - **CI** runs on the branch, started by the job itself, because GitHub does not start it for pull requests from a workflow. GitHub may also offer to approve waiting workflows, which is not needed for CI.
@@ -207,8 +230,8 @@ libdivecomputer waits for bytes, but browser transports cannot wait. A bridge so
 
 The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify bridge needs no such browser feature, because Emscripten rewrites the code so that it can save its call stack, return to the browser and continue later. That makes the code larger and slower, depending on these settings in `scripts/build-wasm.mjs`:
 
-- **`ASYNCIFY`** rewrites every function that may be running while libdivecomputer waits. The `.wasm` file grows from 344 KB to 582 KB, or from 148 KB to 203 KB gzipped.
-- **`ASYNCIFY_IGNORE_INDIRECT`** is off, which is the default. Turning it on would keep the file at 344 KB, but downloads would fail: libdivecomputer calls its drivers and the transport through function pointers, and those functions would not be rewritten. This also means that functions that never wait, such as parsers, are rewritten, because Emscripten cannot tell them apart.
+- **`ASYNCIFY`** rewrites every function that may be running while libdivecomputer waits. The `.wasm` file grows from 345 KB to 584 KB, or from 148 KB to 205 KB gzipped.
+- **`ASYNCIFY_IGNORE_INDIRECT`** is off, which is the default. Turning it on would keep the file at 345 KB, but downloads would fail: libdivecomputer calls its drivers and the transport through function pointers, and those functions would not be rewritten. This also means that functions that never wait, such as parsers, are rewritten, because Emscripten cannot tell them apart.
 - **`ASYNCIFY_ONLY`, `ASYNCIFY_REMOVE` and `ASYNCIFY_ADD`** are not used. They could make the file smaller by listing functions by hand, but one mistake breaks a driver, and only the Peregrine's can be tested.
 - **`ASYNCIFY_STACK_SIZE`** is 64 KB instead of the default 4 KB. It limits the saved call stack, and has no effect on the file size. Replays of the recordings in `test/recordings` need less than 400 bytes, but other drivers may need more. When the space runs out, the download usually hangs, with an error only in the console.
 - **`-Os`** is used for every build. With `-O3`, the Asyncify build grows by another 1%.
@@ -216,15 +239,15 @@ The JSPI bridge lets the browser suspend the WebAssembly code. The Asyncify brid
 The worker bridge needs no suspending at all, because libdivecomputer may block inside a web worker. Its `.wasm` file is as small as that of the JSPI bridge, but the bridge has other costs:
 
 - **The page has to be cross-origin isolated**, because browsers only share memory between threads on such a page. That takes the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, which `npm run demo` and the tests send. Without them, a download with this bridge fails with an error that names them.
-- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write and sleep, and each time libdivecomputer checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
+- **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write and sleep, for everything that only serial or USB has, and each time libdivecomputer discards old input or checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
 - **Each download starts its own worker**, which ends with the download, also after a cancel or a failure. If the page itself fails because of a bug, Chrome takes 2 seconds to end a blocked worker.
 - **The build is loaded twice**, in the worker for the download and in the page for parsing the dives.
 
 ### Recordings
 
-The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one.
+The demo page can record a download and save it as a JSON file, also when the download fails or is cancelled after connecting. The recording contains the serial number of the dive computer and real dives, so think before you share one. It also contains what had arrived when a read failed, the settings and signals of a serial port, and the control requests to a USB device.
 
-To keep a recording short, limit it to the newest dives. The dive computer sends its whole list of dives first, so the recording still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
+To keep a recording short, limit it to the newest dives. Some dive computers, such as the Peregrine, send their whole list of dives first. The recording then still shows the date, start and end time and maximum depth of older dives, possibly including deleted ones, but not their profiles.
 
 In tests, a recording can stand in for the dive computer:
 

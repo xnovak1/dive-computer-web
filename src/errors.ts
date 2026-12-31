@@ -10,14 +10,14 @@ export type DiveComputerErrorCode =
    */
   | "noDiveComputerChosen"
   /**
-   * The connection could not be opened. The diver may have to restart Bluetooth
-   * on the dive computer before trying again.
+   * The connection could not be opened. If the dive computer uses Bluetooth, the
+   * diver may have to restart that on it before trying again.
    */
   | "connectionFailed"
   /**
-   * The connection broke during the download. The diver may have to restart
-   * Bluetooth on the dive computer before trying again, because it does not know
-   * that the download has ended.
+   * The connection broke during the download. If the dive computer uses Bluetooth,
+   * the diver may have to restart that on it before trying again, because it does
+   * not know that the download has ended.
    */
   | "connectionLost"
   /** The dive computer stopped answering. */

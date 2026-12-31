@@ -9,12 +9,12 @@ import {
 import { DiveComputerError } from "./errors.js";
 import type { Model } from "./models.js";
 import { prepareParser, type ParsedDive, type ParseRawData } from "./parse.js";
+import { chooseDiveComputer } from "./support.js";
 import type {
   ChooseDiveComputer,
   ChosenDiveComputer,
   OpenTransport,
 } from "./transport.js";
-import { chooseBluetooth } from "./transports/bluetooth.js";
 
 /** One dive as recorded by a dive computer. */
 export interface Dive {
@@ -95,7 +95,7 @@ export function downloadDives(
 ): AsyncGenerator<Dive, void, undefined> {
   return downloadThrough(
     jspiBridge,
-    () => chooseBluetooth(model),
+    () => chooseDiveComputer(model),
     model,
     options,
   );
@@ -246,7 +246,7 @@ async function connect(chosen: ChosenDiveComputer): Promise<OpenTransport> {
   } catch (error) {
     throw new DiveComputerError(
       "connectionFailed",
-      "Could not connect to the dive computer. Bluetooth may have to be restarted on it",
+      "Could not connect to the dive computer. If it uses Bluetooth, that may have to be restarted on it",
       { cause: error },
     );
   }

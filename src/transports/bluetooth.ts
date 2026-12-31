@@ -1,15 +1,13 @@
-import { DiveComputerError } from "../errors.js";
 import type { Model } from "../models.js";
-import { hasDeviceApi } from "../support.js";
-import {
-  TransportError,
-  type ChosenDiveComputer,
-  type OpenTransport,
-} from "../transport.js";
+import type { ChosenDiveComputer, OpenTransport } from "../transport.js";
 import {
   findBluetoothService,
   type BluetoothService,
 } from "./bluetooth-services.js";
+import { PacketQueue } from "./packet-queue.js";
+import { openPicker } from "./picker.js";
+import { limitConnecting, sleep } from "./timeout.js";
+import { whileConnected } from "./while-connected.js";
 
 /**
  * How long the dive computer gets to end the connection itself. Web Bluetooth
@@ -19,86 +17,33 @@ import {
 const CLOSE_GRACE_MS = 500;
 
 /**
- * How long connecting may take. Browsers may never give up themselves, and no
- * other download can start until this one has ended.
- */
-const CONNECT_TIMEOUT_MS = 30_000;
-
-/**
- * Lets the diver choose a dive computer in the browser's device picker.
- * Must be called during a user action.
+ * Lets the diver choose a dive computer in the browser's device picker. The model
+ * must have a known Bluetooth service, and the browser Web Bluetooth.
  */
 export async function chooseBluetooth(
   model: Model,
 ): Promise<ChosenDiveComputer> {
-  const known = findBluetoothService(model);
-  if (!known) {
-    throw new DiveComputerError(
-      "unsupportedTransport",
-      `Bluetooth is not available for the ${model.vendor} ${model.product}`,
-    );
-  }
-  if (!hasDeviceApi("ble")) {
-    throw new DiveComputerError(
-      "unsupportedBrowser",
-      "This browser does not support Web Bluetooth, or the page was not loaded over HTTPS",
-    );
-  }
-
-  const device = await requestDevice({
-    // A device matches one of these. The names are needed as well, because a
-    // dive computer may not advertise its service.
-    filters: [
-      { services: [known.service] },
-      ...known.namePrefixes.map((namePrefix) => ({ namePrefix })),
-    ],
-    // Without this, the page may not use the service of a device found by name.
-    optionalServices: [known.service],
-  });
-  return { connect: () => connect(device, known) };
-}
-
-async function requestDevice(
-  options: RequestDeviceOptions,
-): Promise<BluetoothDevice> {
-  try {
-    return await navigator.bluetooth.requestDevice(options);
-  } catch (error) {
-    // Browsers also use this name when Bluetooth is not available. Only the
-    // message of the cause tells which it was.
-    if (error instanceof DOMException && error.name === "NotFoundError") {
-      throw new DiveComputerError(
-        "noDiveComputerChosen",
-        "No dive computer was chosen",
-        { cause: error },
-      );
-    }
-    throw error;
-  }
-}
-
-async function connect(
-  device: BluetoothDevice,
-  known: BluetoothService,
-): Promise<OpenTransport> {
-  const opening = open(device, known);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new TransportError("timeout"));
-      device.gatt!.disconnect();
-      // The browser may still connect later, when nobody is waiting any more.
-      opening.then(
+  const known = findBluetoothService(model)!;
+  const device = await openPicker(() =>
+    navigator.bluetooth.requestDevice({
+      // A device matches one of these. The names are needed as well, because a
+      // dive computer may not advertise its service.
+      filters: [
+        { services: [known.service] },
+        ...known.namePrefixes.map((namePrefix) => ({ namePrefix })),
+      ],
+      // Without this, the page may not use the service of a device found by name.
+      optionalServices: [known.service],
+    }),
+  );
+  return {
+    connect: () =>
+      limitConnecting(
+        open(device, known),
         (transport) => transport.close(),
-        () => {},
-      );
-    }, CONNECT_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([opening, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
+        () => device.gatt!.disconnect(),
+      ),
+  };
 }
 
 async function open(
@@ -121,14 +66,12 @@ async function open(
 
 class BluetoothTransport implements OpenTransport {
   readonly type = "ble";
+  readonly sleep = sleep;
 
   readonly #server: BluetoothRemoteGATTServer;
   readonly #write: BluetoothRemoteGATTCharacteristic;
-  readonly #packets: Uint8Array[] = [];
+  readonly #packets = new PacketQueue();
   readonly #disconnected: Promise<void>;
-  #timeout = -1;
-  /** Lets a waiting read look again for a packet or a lost connection, or fail. */
-  #wake: (failure?: TransportError) => void = () => {};
 
   constructor(
     device: BluetoothDevice,
@@ -143,75 +86,43 @@ class BluetoothTransport implements OpenTransport {
         "gattserverdisconnected",
         () => {
           resolve();
-          this.#wake();
+          this.#packets.disconnect();
         },
         { once: true },
       );
     });
     notify.addEventListener("characteristicvaluechanged", () => {
       const { buffer, byteOffset, byteLength } = notify.value!;
-      this.#packets.push(
-        new Uint8Array(buffer, byteOffset, byteLength).slice(),
-      );
-      this.#wake();
+      this.#packets.add(new Uint8Array(buffer, byteOffset, byteLength).slice());
     });
   }
 
   setTimeout(milliseconds: number): void {
-    this.#timeout = milliseconds;
+    this.#packets.setTimeout(milliseconds);
   }
 
-  async read(): Promise<Uint8Array> {
-    if (this.#packets.length === 0 && this.#server.connected) {
-      await this.#waitForChange();
-    }
-    const packet = this.#packets.shift();
-    if (packet) return packet;
-    throw new TransportError(
-      this.#server.connected ? "timeout" : "disconnected",
-    );
+  read(): Promise<Uint8Array> {
+    return this.#packets.read();
   }
 
   cancelRead(): void {
-    this.#wake(new TransportError("cancelled"));
+    this.#packets.cancelRead();
   }
 
   async write(data: Uint8Array<ArrayBuffer>): Promise<void> {
-    try {
-      await this.#write.writeValueWithoutResponse(data);
-    } catch (error) {
-      if (this.#server.connected) throw error;
-      throw new TransportError("disconnected", { cause: error });
-    }
-  }
-
-  sleep(milliseconds: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+    await whileConnected(
+      () => this.#server.connected,
+      () => this.#write.writeValueWithoutResponse(data),
+    );
   }
 
   purgeInput(): void {
-    this.#packets.length = 0;
+    this.#packets.clear();
   }
 
   async close(): Promise<void> {
     if (!this.#server.connected) return;
-    await Promise.race([this.#disconnected, this.sleep(CLOSE_GRACE_MS)]);
+    await Promise.race([this.#disconnected, sleep(CLOSE_GRACE_MS)]);
     this.#server.disconnect();
-  }
-
-  /**
-   * Waits until a packet arrives, the connection is lost or time runs out.
-   * Rejects if the read is cancelled.
-   */
-  #waitForChange(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const timer =
-        this.#timeout < 0 ? undefined : setTimeout(resolve, this.#timeout);
-      this.#wake = (failure) => {
-        clearTimeout(timer);
-        if (failure) reject(failure);
-        else resolve();
-      };
-    });
   }
 }

@@ -20,15 +20,19 @@ let startDownload: StartDownload;
 let slot = createAnswerSlot(1024);
 
 const calls: DownloadCalls = {
+  configure: (settings) => ask({ type: "configure", settings }).value,
+  setSignals: (signals) => ask({ type: "setSignals", signals }).value,
+  poll: (milliseconds) => ask({ type: "poll", milliseconds }).value,
   setTimeout: (milliseconds) => send({ type: "setTimeout", milliseconds }),
   read(size, onBytes) {
     const { value, bytes } = ask({ type: "read", size }, size);
-    if (value === DC_STATUS.SUCCESS) onBytes(bytes);
+    onBytes(bytes);
     return value;
   },
   write: (data) => ask({ type: "write", data }).value,
+  controlWrite: (request) => ask({ type: "controlWrite", request }).value,
   sleep: (milliseconds) => ask({ type: "sleep", milliseconds }).value,
-  purge: (direction) => send({ type: "purge", direction }),
+  purge: (direction) => ask({ type: "purge", direction }).value,
   onDive: (dive) => send({ type: "onDive", dive }),
   onProgress: (fraction) => send({ type: "onProgress", fraction }),
   findDiveToStopAt: (details, maxIdSize) =>

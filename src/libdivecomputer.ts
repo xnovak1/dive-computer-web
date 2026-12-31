@@ -14,6 +14,8 @@ const NULL_POINTER = 0;
 export const DC_STATUS = {
   SUCCESS: 0,
   DONE: 1,
+  UNSUPPORTED: -1,
+  NODEVICE: -4,
   IO: -6,
   TIMEOUT: -7,
   PROTOCOL: -8,
@@ -30,10 +32,10 @@ export const TRANSPORT_BITS: Readonly<Record<Transport, number>> = {
 };
 
 const STATUS_NAMES: Readonly<Record<number, string>> = {
-  [-1]: "unsupported operation",
+  [DC_STATUS.UNSUPPORTED]: "unsupported operation",
   [-2]: "invalid arguments",
   [-3]: "out of memory",
-  [-4]: "no device found",
+  [DC_STATUS.NODEVICE]: "no device found",
   [-5]: "access denied",
   [DC_STATUS.IO]: "input/output error",
   [DC_STATUS.TIMEOUT]: "timeout",
@@ -123,10 +125,18 @@ export function createDownloadError(status: number, cause?: unknown): Error {
   const detail = describeStatus(status);
   const options = cause === undefined ? undefined : { cause };
   switch (status) {
+    // Only libdivecomputer's own transports use this status, which are left out. Here it
+    // tells that the serial port could not be opened.
+    case DC_STATUS.NODEVICE:
+      return new DiveComputerError(
+        "connectionFailed",
+        "Could not open the serial port. Another program may be using it",
+        options,
+      );
     case DC_STATUS.IO:
       return new DiveComputerError(
         "connectionLost",
-        `The connection to the dive computer was lost. Bluetooth may have to be restarted on the dive computer (${detail})`,
+        `The connection to the dive computer was lost. If it uses Bluetooth, that may have to be restarted on it (${detail})`,
         options,
       );
     case DC_STATUS.TIMEOUT:

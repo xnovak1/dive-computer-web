@@ -9,6 +9,8 @@ import {
   TransportError,
   type ChooseDiveComputer,
   type OpenTransport,
+  type SerialLine,
+  type UsbControl,
 } from "./transport.js";
 
 /** Whether a replay waits as long as the real dive computer did, or not at all. */
@@ -41,6 +43,8 @@ export function replay(
 
 class ReplayTransport implements OpenTransport {
   readonly type: Transport;
+  readonly serial: SerialLine | undefined;
+  readonly usb: UsbControl | undefined;
   readonly #operations: readonly RecordedOperation[];
   readonly #speed: ReplaySpeed;
   #next = 0;
@@ -55,6 +59,25 @@ class ReplayTransport implements OpenTransport {
     this.type = recording.transport;
     this.#operations = recording.operations;
     this.#speed = speed;
+    this.serial =
+      recording.transport === "serial"
+        ? {
+            configure: (settings) =>
+              this.#perform("configure", JSON.stringify(settings)),
+            setSignals: (signals) =>
+              this.#perform("setSignals", JSON.stringify(signals)),
+            poll: async (milliseconds) => {
+              await this.#receive("poll", milliseconds);
+            },
+          }
+        : undefined;
+    this.usb =
+      recording.transport === "usb"
+        ? {
+            controlWrite: (request) =>
+              this.#perform("controlWrite", toHex(request)),
+          }
+        : undefined;
   }
 
   /** Rarely matters, because the recording says which reads time out. */
@@ -62,18 +85,34 @@ class ReplayTransport implements OpenTransport {
     this.#timeout = milliseconds;
   }
 
-  async read(): Promise<Uint8Array> {
-    const recorded = this.#take("read");
+  async read(size: number): Promise<Uint8Array> {
+    const bytes = await this.#receive("read", this.#timeout);
+    // Only a serial read always gets as many bytes as it asks for.
+    if (this.serial && bytes.length !== size) {
+      throw this.#differ(
+        `a read of ${bytes.length} bytes`,
+        `one of ${size} bytes`,
+      );
+    }
+    return bytes;
+  }
+
+  /** Waits for what a recorded operation received, if anything. */
+  async #receive(type: "read" | "poll", timeout: number): Promise<Uint8Array> {
+    const recorded = this.#take(type);
+    const received = fromHex(recorded.data ?? "");
     const cancelled = new Promise<never>((_resolve, reject) => {
-      this.#cancelRead = () => reject(new TransportError("cancelled"));
+      this.#cancelRead = () =>
+        reject(new TransportError("cancelled", { received }));
     });
     if (recorded.failure === "cancelled") {
       // It has to be cancelled again, before a real read would time out.
-      await Promise.race([cancelled, this.#waitForTimeout()]);
-      throw this.#differ("a cancel during the read", "no cancel");
+      await Promise.race([cancelled, waitForTimeout(timeout)]);
+      throw this.#differ(`a cancel during the ${type}`, "no cancel");
     }
-    await Promise.race([cancelled, this.#end(recorded)]);
-    return fromHex(recorded.data!);
+    await Promise.race([cancelled, this.#waitUntil(recorded.end)]);
+    throwFailure(recorded, received);
+    return received;
   }
 
   cancelRead(): void {
@@ -101,32 +140,32 @@ class ReplayTransport implements OpenTransport {
     await this.#perform("close");
   }
 
-  async #perform(type: "write" | "close", written?: string): Promise<void> {
-    await this.#end(this.#take(type, written));
-  }
-
-  /** Ends an operation when and how it did in the recording. */
-  async #end(recorded: RecordedOperation): Promise<void> {
-    await this.#waitForEnd(recorded);
-    if (recorded.failure === "other") {
-      throw new Error(
-        "The transport failed for another reason in the recording",
-      );
-    }
-    if (recorded.failure) throw new TransportError(recorded.failure);
+  async #perform(
+    type: Exclude<RecordedOperation["type"], "read" | "poll">,
+    sent?: string,
+  ): Promise<void> {
+    const recorded = this.#take(type, sent);
+    // A reply arrives some time after the last write, no matter when the library
+    // starts to read. So a slow bridge does not slow down the dive computer.
+    this.#offset = performance.now() - recorded.start;
+    await this.#waitUntil(recorded.end);
+    throwFailure(recorded);
   }
 
   /** Moves on to the next recorded operation, which has to be the given one. */
-  #take(type: RecordedOperation["type"], written?: string): RecordedOperation {
+  #take(type: RecordedOperation["type"], sent?: string): RecordedOperation {
     if (this.#mismatch) throw this.#mismatch;
     const recorded = this.#operations[this.#next++];
+    const { data, settings, signals } = recorded ?? {};
+    const state = settings ?? signals;
+    const recordedSent = data ?? (state && JSON.stringify(state));
     if (
       recorded?.type !== type ||
-      (written !== undefined && recorded.data !== written)
+      (sent !== undefined && recordedSent !== sent)
     ) {
       throw this.#differ(
-        describe(recorded?.type, recorded?.data),
-        describe(type, written),
+        describe(recorded?.type, recordedSent),
+        describe(type, sent),
       );
     }
     return recorded;
@@ -141,19 +180,28 @@ class ReplayTransport implements OpenTransport {
     return this.#mismatch;
   }
 
-  /** Waits as long as a real read without a reply, so forever if there is no limit. */
-  #waitForTimeout(): Promise<void> {
-    return new Promise((resolve) => {
-      if (this.#timeout >= 0) setTimeout(resolve, this.#timeout);
-    });
+  /** Waits until a time in the recording. */
+  async #waitUntil(time: number): Promise<void> {
+    await this.sleep(this.#offset + time - performance.now());
   }
+}
 
-  async #waitForEnd({ type, start, end }: RecordedOperation): Promise<void> {
-    // A reply arrives some time after the last write, no matter when the library
-    // starts to read. So a slow bridge does not slow down the dive computer.
-    if (type !== "read") this.#offset = performance.now() - start;
-    await this.sleep(this.#offset + end - performance.now());
+/** Fails like the operation did in the recording, if it did. */
+function throwFailure(
+  { failure }: RecordedOperation,
+  received?: Uint8Array,
+): void {
+  if (failure === "other") {
+    throw new Error("The transport failed for another reason in the recording");
   }
+  if (failure) throw new TransportError(failure, { received });
+}
+
+/** Waits as long as a real read without a reply, so forever if there is no limit. */
+function waitForTimeout(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (milliseconds >= 0) setTimeout(resolve, milliseconds);
+  });
 }
 
 function describe(type = "nothing", data = ""): string {

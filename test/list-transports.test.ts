@@ -42,9 +42,9 @@ test("reports no transport in a browser without device APIs", () => {
 test("tells how far the library supports each transport", () => {
   expect(listTransports()).toMatchObject([
     { transport: "ble", librarySupport: "full" },
-    { transport: "serial", librarySupport: "none" },
-    { transport: "usbhid", librarySupport: "none" },
-    { transport: "usb", librarySupport: "none" },
+    { transport: "serial", librarySupport: "experimental" },
+    { transport: "usbhid", librarySupport: "experimental" },
+    { transport: "usb", librarySupport: "experimental" },
   ]);
 });
 

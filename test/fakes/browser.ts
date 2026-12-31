@@ -46,9 +46,19 @@ export function removeWebBluetooth(): void {
   replaceDeviceApi("bluetooth", undefined);
 }
 
-function replaceDeviceApi(api: DeviceApi, value: EventTarget | undefined) {
+/** Replaces the browser's device API until the test has finished. */
+export function replaceDeviceApi(api: DeviceApi, value: object | undefined) {
   Object.defineProperty(navigator, api, { configurable: true, value });
   onTestFinished(() => {
     Reflect.deleteProperty(navigator, api);
   });
+}
+
+/** Browsers settle most promises of a device API in a later task. */
+export function nextTask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve));
+}
+
+export function invalidStateError(message: string): DOMException {
+  return new DOMException(message, "InvalidStateError");
 }

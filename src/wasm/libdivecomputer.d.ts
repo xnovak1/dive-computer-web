@@ -8,6 +8,19 @@ export type Pointer = number;
  * that can suspend the WebAssembly code waits for a promise.
  */
 export interface DownloadImports {
+  /** Takes a dc_parity_t, a dc_stopbits_t and a dc_flowcontrol_t. */
+  configure(
+    baudRate: number,
+    dataBits: number,
+    parity: number,
+    stopBits: number,
+    flowControl: number,
+  ): number | Promise<number>;
+  /** Clears the signal if the value is 0, and sets it otherwise. */
+  setBreak(value: number): number | Promise<number>;
+  setDtr(value: number): number | Promise<number>;
+  setRts(value: number): number | Promise<number>;
+  poll(milliseconds: number): number | Promise<number>;
   setTimeout(milliseconds: number): number;
   read(
     data: Pointer,
@@ -15,8 +28,9 @@ export interface DownloadImports {
     actualOut: Pointer,
   ): number | Promise<number>;
   write(data: Pointer, size: number): number | Promise<number>;
+  controlWrite(request: Pointer, size: number): number | Promise<number>;
   sleep(milliseconds: number): number | Promise<number>;
-  purge(direction: number): number;
+  purge(direction: number): number | Promise<number>;
   onDive(data: Pointer, size: number, id: Pointer, idSize: number): void;
   onProgress(fraction: number): void;
   /**
@@ -68,6 +82,15 @@ export interface LibdivecomputerModule {
   _dc_descriptor_get_type(descriptor: Pointer): number;
   /** Returns the number of the model, which is only unique within its family. */
   _dc_descriptor_get_model(descriptor: Pointer): number;
+  /**
+   * Returns whether a device can be the model, or 0. What the last address points to
+   * depends on the transport, given as a dc_transport_t.
+   */
+  _dc_descriptor_filter(
+    descriptor: Pointer,
+    transport: number,
+    device: Pointer,
+  ): number;
   _dcw_libdivecomputer_commit(): Pointer;
   _dcw_parse(descriptor: Pointer, data: Pointer, size: number): number;
   _malloc(size: number): Pointer;

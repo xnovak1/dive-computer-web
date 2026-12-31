@@ -1,5 +1,6 @@
 import type { DiveComputerDetails } from "../dive-computer-details.js";
 import type { Model, Transport } from "../models.js";
+import type { SerialSettings, SerialSignals } from "../transport.js";
 import type { RawDive } from "./bridge.js";
 
 /** Sent to the worker. Each command ends with "done" or "failed". */
@@ -13,17 +14,26 @@ export type WorkerMessage =
   | { type: "done"; status: number }
   | { type: "failed"; error: Error }
   | { type: "setTimeout"; milliseconds: number }
-  | { type: "purge"; direction: number }
   | { type: "onDive"; dive: RawDive }
   | { type: "onProgress"; fraction: number }
   | { type: "question"; question: WorkerQuestion; slot: AnswerSlot };
 
 /** The worker is blocked until the question is answered. */
 export type WorkerQuestion =
-  /** Answered with a dc_status_t, and the received bytes. */
+  /** Answered with a dc_status_t. */
+  | { type: "configure"; settings: SerialSettings }
+  /** Answered with a dc_status_t. */
+  | { type: "setSignals"; signals: SerialSignals }
+  /** Answered with a dc_status_t. */
+  | { type: "poll"; milliseconds: number }
+  /** Answered with a dc_status_t. */
+  | { type: "purge"; direction: number }
+  /** Answered with a dc_status_t, and the received bytes, also after a failure. */
   | { type: "read"; size: number }
   /** Answered with a dc_status_t. */
   | { type: "write"; data: Uint8Array<ArrayBuffer> }
+  /** Answered with a dc_status_t. */
+  | { type: "controlWrite"; request: Uint8Array<ArrayBuffer> }
   /** Answered with a dc_status_t. */
   | { type: "sleep"; milliseconds: number }
   /** Answered with the bytes of the id. */

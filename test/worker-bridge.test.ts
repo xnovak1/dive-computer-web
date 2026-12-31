@@ -6,9 +6,10 @@ import {
   downloadThrough,
   type LimitedDownloadOptions,
 } from "../src/download.js";
-import type { Dive, Model } from "../src/index.js";
+import type { Model } from "../src/index.js";
 import type { ChooseDiveComputer } from "../src/transport.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
+import { collect } from "./downloads.js";
 import { removeIsolation, removeJspi } from "./fakes/browser.js";
 import {
   createDive,
@@ -30,12 +31,6 @@ function download(
   choose: ChooseDiveComputer = () => chooseBluetooth(model),
 ) {
   return downloadThrough(workerBridge, choose, model, options);
-}
-
-async function collect(dives: AsyncIterable<Dive>): Promise<Dive[]> {
-  const collected: Dive[] = [];
-  for await (const dive of dives) collected.push(dive);
-  return collected;
 }
 
 function createPeregrine(): FakePeregrine {

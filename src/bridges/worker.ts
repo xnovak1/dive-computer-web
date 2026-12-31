@@ -101,8 +101,6 @@ function createCallHandler(calls: DownloadCalls) {
     switch (call.type) {
       case "setTimeout":
         return calls.setTimeout(call.milliseconds);
-      case "purge":
-        return calls.purge(call.direction);
       case "onDive":
         return calls.onDive(call.dive);
       case "onProgress":
@@ -122,6 +120,14 @@ async function answerQuestion(
   slot: AnswerSlot,
 ): Promise<void> {
   switch (question.type) {
+    case "configure":
+      return answer(slot, await calls.configure(question.settings));
+    case "setSignals":
+      return answer(slot, await calls.setSignals(question.signals));
+    case "poll":
+      return answer(slot, await calls.poll(question.milliseconds));
+    case "purge":
+      return answer(slot, await calls.purge(question.direction));
     case "read": {
       let received: Uint8Array | undefined;
       const status = await calls.read(
@@ -132,6 +138,8 @@ async function answerQuestion(
     }
     case "write":
       return answer(slot, await calls.write(question.data));
+    case "controlWrite":
+      return answer(slot, await calls.controlWrite(question.request));
     case "sleep":
       return answer(slot, await calls.sleep(question.milliseconds));
     case "findDiveToStopAt":

@@ -8,6 +8,7 @@ import {
   type DiveComputerDetails,
   type Model,
 } from "../src/index.js";
+import { collect } from "./downloads.js";
 import { FakeBluetooth, fromHex } from "./fakes/bluetooth.js";
 import { removeJspi, removeWebBluetooth } from "./fakes/browser.js";
 import {
@@ -22,12 +23,6 @@ import {
 import { PEREGRINE_DIVE } from "./fakes/shearwater-dive.js";
 
 const ENDED = [`write ${CLOSING_MESSAGE}`, "disconnect"];
-
-async function collect(download: AsyncIterable<Dive>): Promise<Dive[]> {
-  const dives: Dive[] = [];
-  for await (const dive of download) dives.push(dive);
-  return dives;
-}
 
 function endOfSession(peregrine: FakePeregrine): string[] {
   return peregrine.bluetooth.history.slice(-2);
@@ -448,7 +443,7 @@ const ALL_FAILURES: (Failure & { model?: Model })[] = [
   {
     code: "unsupportedTransport",
     cause: () => {},
-    model: { vendor: "Suunto", product: "Vyper", transports: ["serial"] },
+    model: { vendor: "Uwatec", product: "Smart Pro", transports: [] },
   },
   {
     code: "noDiveComputerChosen",

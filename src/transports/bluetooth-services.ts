@@ -23,9 +23,9 @@ const SERVICES: Readonly<Record<string, BluetoothService>> = {
   },
 };
 
-/** Returns undefined if the model cannot be reached over Bluetooth. */
-export function findBluetoothService(
-  model: Model,
-): BluetoothService | undefined {
-  return model.transports.includes("ble") ? SERVICES[model.vendor] : undefined;
+/** Returns undefined if the service of a model with Bluetooth is not known. */
+export function findBluetoothService({
+  vendor,
+}: Model): BluetoothService | undefined {
+  return SERVICES[vendor];
 }
