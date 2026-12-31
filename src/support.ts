@@ -6,6 +6,8 @@ import { findBluetoothService } from "./transports/bluetooth-services.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
 import { findUsbHidIds } from "./transports/usbhid-ids.js";
 import { chooseUsbHid } from "./transports/usbhid.js";
+import { findUsbIds } from "./transports/usb-ids.js";
+import { chooseUsb } from "./transports/usb.js";
 
 /** Whether a transport works, in this browser and in this library. */
 export interface TransportSupport {
@@ -76,7 +78,9 @@ const TRANSPORT_DETAILS: Readonly<Record<Transport, TransportDetails>> = {
     name: "USB",
     deviceApiName: "WebUSB",
     deviceApi: "usb",
-    librarySupport: "none",
+    librarySupport: "experimental",
+    canReach: (model) => findUsbIds(model) !== undefined,
+    choose: chooseUsb,
   },
 };
 

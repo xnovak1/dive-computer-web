@@ -8,6 +8,7 @@
 #include <libdivecomputer/custom.h>
 #include <libdivecomputer/descriptor.h>
 #include <libdivecomputer/device.h>
+#include <libdivecomputer/usb.h>
 
 #include "revision.h"
 
@@ -17,6 +18,8 @@
 dc_status_t dcw_set_timeout (int timeout);
 dc_status_t dcw_read (void *data, size_t size, size_t *actual);
 dc_status_t dcw_write (const void *data, size_t size);
+/* Takes the setup packet, which dc_usb_control_t mirrors, and the data after it. */
+dc_status_t dcw_control_write (const void *request, size_t size);
 dc_status_t dcw_sleep (unsigned int milliseconds);
 dc_status_t dcw_purge (dc_direction_t direction);
 void dcw_on_dive (const unsigned char *data, unsigned int size, const unsigned char *id, unsigned int id_size);
@@ -67,7 +70,14 @@ stream_write (void *userdata, const void *data, size_t size, size_t *actual)
 static dc_status_t
 stream_ioctl (void *userdata, unsigned int request, void *data, size_t size)
 {
-	return DC_STATUS_UNSUPPORTED;
+	const dc_usb_control_t *control = data;
+
+	/* No driver uses any other request over the transports of this library. */
+	if (request != DC_IOCTL_USB_CONTROL_WRITE)
+		return DC_STATUS_UNSUPPORTED;
+	if (size < sizeof (*control) || control->wLength > size - sizeof (*control))
+		return DC_STATUS_INVALIDARGS;
+	return dcw_control_write (control, sizeof (*control) + control->wLength);
 }
 
 static dc_status_t

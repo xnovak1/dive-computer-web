@@ -50,11 +50,18 @@ test("lists no obstacle for a model that this browser can download from", async 
   );
 });
 
-test("lists no obstacle for a model with an experimental transport", async () => {
-  offerDeviceApis("hid");
+test.each([
+  { api: "hid", vendor: "Suunto", product: "EON Steel" },
+  { api: "usb", vendor: "Atomic Aquatics", product: "Cobalt" },
+  { api: "usb", vendor: "Atomic Aquatics", product: "Cobalt 2" },
+] as const)(
+  "lists no obstacle for the $vendor $product, whose transport is experimental",
+  async ({ api, vendor, product }) => {
+    offerDeviceApis(api);
 
-  expect(await findModel("Suunto", "EON Steel")).not.toHaveProperty("obstacle");
-});
+    expect(await findModel(vendor, product)).not.toHaveProperty("obstacle");
+  },
+);
 
 test.each([
   {

@@ -23,10 +23,11 @@ const calls: DownloadCalls = {
   setTimeout: (milliseconds) => send({ type: "setTimeout", milliseconds }),
   read(size, onBytes) {
     const { value, bytes } = ask({ type: "read", size }, size);
-    if (value === DC_STATUS.SUCCESS) onBytes(bytes);
+    onBytes(bytes);
     return value;
   },
   write: (data) => ask({ type: "write", data }).value,
+  controlWrite: (request) => ask({ type: "controlWrite", request }).value,
   sleep: (milliseconds) => ask({ type: "sleep", milliseconds }).value,
   purge: (direction) => send({ type: "purge", direction }),
   onDive: (dive) => send({ type: "onDive", dive }),

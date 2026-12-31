@@ -4,8 +4,10 @@ import type { Model } from "../src/index.js";
 import { chooseDiveComputer } from "../src/support.js";
 import { FakeBluetooth } from "./fakes/bluetooth.js";
 import { ALL_DEVICE_APIS, offerDeviceApis } from "./fakes/browser.js";
+import { COBALT, COBALT_USB } from "./fakes/cobalt.js";
 import { FakeHid } from "./fakes/hid.js";
 import { PEREGRINE, PEREGRINE_BLUETOOTH } from "./fakes/peregrine.js";
+import { FakeUsb } from "./fakes/usb.js";
 
 test("opens the device picker at once, while the user action still counts", async () => {
   const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
@@ -31,6 +33,16 @@ test("opens the picker for USB HID devices for a model whose Bluetooth service i
   expect(hid.pickers).toHaveLength(1);
   expect(bluetooth.pickers).toEqual([]);
   expect((await (await choice).connect()).type).toBe("usbhid");
+});
+
+test("opens the picker for USB devices for a Cobalt", async () => {
+  const usb = new FakeUsb(COBALT_USB).install();
+
+  const choice = chooseDiveComputer(COBALT);
+
+  // At once, while the user action still counts.
+  expect(usb.pickers).toHaveLength(1);
+  expect((await (await choice).connect()).type).toBe("usb");
 });
 
 test("skips a transport that the library does not support", async () => {

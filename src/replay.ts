@@ -84,6 +84,10 @@ class ReplayTransport implements OpenTransport {
     await this.#perform("write", toHex(data));
   }
 
+  async controlWrite(request: Uint8Array): Promise<void> {
+    await this.#perform("controlWrite", toHex(request));
+  }
+
   async sleep(milliseconds: number): Promise<void> {
     // Browsers can stretch even the shortest timer to 4 ms, which would add up.
     if (this.#speed === "full" || milliseconds < 1) return;
@@ -101,7 +105,10 @@ class ReplayTransport implements OpenTransport {
     await this.#perform("close");
   }
 
-  async #perform(type: "write" | "close", written?: string): Promise<void> {
+  async #perform(
+    type: Exclude<RecordedOperation["type"], "read">,
+    written?: string,
+  ): Promise<void> {
     await this.#end(this.#take(type, written));
   }
 
@@ -113,7 +120,11 @@ class ReplayTransport implements OpenTransport {
         "The transport failed for another reason in the recording",
       );
     }
-    if (recorded.failure) throw new TransportError(recorded.failure);
+    if (recorded.failure) {
+      const received =
+        recorded.type === "read" ? fromHex(recorded.data ?? "") : undefined;
+      throw new TransportError(recorded.failure, { received });
+    }
   }
 
   /** Moves on to the next recorded operation, which has to be the given one. */

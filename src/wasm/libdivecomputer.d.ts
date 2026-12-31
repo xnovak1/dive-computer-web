@@ -15,6 +15,7 @@ export interface DownloadImports {
     actualOut: Pointer,
   ): number | Promise<number>;
   write(data: Pointer, size: number): number | Promise<number>;
+  controlWrite(request: Pointer, size: number): number | Promise<number>;
   sleep(milliseconds: number): number | Promise<number>;
   purge(direction: number): number;
   onDive(data: Pointer, size: number, id: Pointer, idSize: number): void;

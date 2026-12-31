@@ -12,6 +12,9 @@ addToLibrary({
     Module["imports"].read(data, size, actualOut),
   dcw_write__async: "auto",
   dcw_write: (data, size) => Module["imports"].write(data, size),
+  dcw_control_write__async: "auto",
+  dcw_control_write: (request, size) =>
+    Module["imports"].controlWrite(request, size),
   dcw_sleep__async: "auto",
   dcw_sleep: (milliseconds) => Module["imports"].sleep(milliseconds),
   dcw_purge: (direction) => Module["imports"].purge(direction),

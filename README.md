@@ -147,7 +147,7 @@ for (const { transport, browserSupport, librarySupport } of listTransports()) {
 | `ble`     | Bluetooth Low Energy | Web Bluetooth | `"full"`         |
 | `serial`  | Serial               | Web Serial    | `"none"`         |
 | `usbhid`  | USB HID              | WebHID        | `"experimental"` |
-| `usb`     | USB                  | WebUSB        | `"none"`         |
+| `usb`     | USB                  | WebUSB        | `"experimental"` |
 
 In a browser without JSPI nothing works, whatever its device APIs. `listModels` and `listTransports` then fail with `unsupportedBrowser`, like a download.
 
@@ -157,6 +157,7 @@ So far it can attempt models over these transports:
 
 - **Bluetooth:** Shearwater models only.
 - **USB HID, experimental:** the Suunto and Scubapro models with this transport, such as the Suunto EON Steel and the Scubapro G2. It follows libdivecomputer's code, but has never been tested with a real dive computer. The browser's device picker shows every such model of the chosen vendor that is plugged in. On Linux, the user also needs permission to use the device, usually through a udev rule. Without it, the download fails with `connectionFailed`.
+- **USB, experimental:** the Atomic Aquatics Cobalt and Cobalt 2. It follows libdivecomputer's code, but has never been tested with a real dive computer. Both look the same to the browser, and `onDiveComputer` tells which one it is. On Linux, the user needs the same permission as for USB HID. On Windows, browsers can only open a USB device that uses the WinUSB driver.
 
 It needs a browser with the device API for the transport and WebAssembly JavaScript Promise Integration (JSPI), such as desktop Chrome. The Shearwater Peregrine is the only verified model: a recording of a real download is replayed in the tests. It takes about 20 seconds per dive in Chrome on Windows 10. The other models it can attempt are untested.
 
@@ -194,7 +195,7 @@ npm run build:wasm
 Every Monday, the "Update libdivecomputer" workflow checks whether libdivecomputer's main branch has new commits. If it has, it opens a pull request that updates the pinned commit and lists the new commits and the added or removed models. To check at any other time, start the workflow by hand on the Actions page.
 
 - **Merging:** review the pull request and merge it by hand. Its title starts with `fix:`, or with `feat:` if models were added, so that the merge leads to a new version once publishing is on.
-- **If the test of the USB IDs fails,** libdivecomputer knows other USB HID devices than before. Copy the change to `src/transports/usbhid-ids.ts`.
+- **If the test of the USB IDs fails,** libdivecomputer knows other USB HID or USB devices than before. Copy the change to `src/transports/usbhid-ids.ts` or `src/transports/usb-ids.ts`.
 - **While it is open,** the next run updates it instead of opening another one. Commits that you pushed to its branch are kept, but changes to its title and description are not. It also merges `main` into the branch, unless a workflow file changed there, which a workflow may not be allowed to push. In that case, use "Update branch" on the pull request.
 - **If you close it without merging,** the next run opens a new one, starting from `main`. That also helps when a run fails because `main` cannot be merged into the branch.
 - **CI** runs on the branch, started by the job itself, because GitHub does not start it for pull requests from a workflow. GitHub may also offer to approve waiting workflows, which is not needed for CI.

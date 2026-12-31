@@ -8,6 +8,7 @@ import {
   TRANSPORT_BITS,
 } from "../src/libdivecomputer.js";
 import { readModel } from "../src/models.js";
+import { findUsbIds } from "../src/transports/usb-ids.js";
 import { findUsbHidIds, type UsbId } from "../src/transports/usbhid-ids.js";
 
 /** Everything in the source that looks like a pair of USB IDs. */
@@ -19,30 +20,37 @@ const CANDIDATES: UsbId[] = Array.from(
   }),
 );
 
-test("every USB HID model has exactly the USB IDs that libdivecomputer accepts for it", async () => {
-  const lib = await loadLibdivecomputer();
-  const descriptors = listDescriptors(lib).filter(
-    (descriptor) =>
-      lib._dc_descriptor_get_transports(descriptor) & TRANSPORT_BITS.usbhid,
-  );
-  // A dc_usbhid_desc_t: two unsigned shorts.
-  const usbId = lib._malloc(4);
+test.each([
+  { transport: "usbhid", findIds: findUsbHidIds },
+  { transport: "usb", findIds: findUsbIds },
+] as const)(
+  "every $transport model has exactly the USB IDs that libdivecomputer accepts for it",
+  async ({ transport, findIds }) => {
+    const lib = await loadLibdivecomputer();
+    const descriptors = listDescriptors(lib).filter(
+      (descriptor) =>
+        lib._dc_descriptor_get_transports(descriptor) &
+        TRANSPORT_BITS[transport],
+    );
+    // A dc_usbhid_desc_t or a dc_usb_desc_t: two unsigned shorts.
+    const usbId = lib._malloc(4);
 
-  expect(descriptors).not.toHaveLength(0);
-  for (const descriptor of descriptors) {
-    const model = readModel(lib, descriptor);
-    const accepted = CANDIDATES.filter(({ vendorId, productId }) => {
-      lib.HEAPU8.set(
-        new Uint8Array(Uint16Array.of(vendorId, productId).buffer),
-        usbId,
-      );
-      return lib._dc_descriptor_filter(
-        descriptor,
-        TRANSPORT_BITS.usbhid,
-        usbId,
-      );
-    });
-    expect(accepted, model.product).not.toHaveLength(0);
-    expect(findUsbHidIds(model), model.product).toEqual(accepted);
-  }
-});
+    expect(descriptors).not.toHaveLength(0);
+    for (const descriptor of descriptors) {
+      const model = readModel(lib, descriptor);
+      const accepted = CANDIDATES.filter(({ vendorId, productId }) => {
+        lib.HEAPU8.set(
+          new Uint8Array(Uint16Array.of(vendorId, productId).buffer),
+          usbId,
+        );
+        return lib._dc_descriptor_filter(
+          descriptor,
+          TRANSPORT_BITS[transport],
+          usbId,
+        );
+      });
+      expect(accepted, model.product).not.toHaveLength(0);
+      expect(findIds(model), model.product).toEqual(accepted);
+    }
+  },
+);

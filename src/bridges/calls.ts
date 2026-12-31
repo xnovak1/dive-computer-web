@@ -39,9 +39,14 @@ export interface DownloadCalls extends Pick<
   "onDive" | "onProgress" | "isCancelled"
 > {
   setTimeout(milliseconds: number): void;
-  /** Hands over at most `size` bytes before it returns a success. */
+  /**
+   * Hands over at most `size` bytes before it returns a success, or a failure
+   * after some bytes had already arrived.
+   */
   read(size: number, onBytes: (bytes: Uint8Array) => void): Status;
   write(data: Uint8Array<ArrayBuffer>): Status;
+  /** Takes a USB setup packet, with any data after it. */
+  controlWrite(request: Uint8Array<ArrayBuffer>): Status;
   sleep(milliseconds: number): Status;
   /** Takes a dc_direction_t. */
   purge(direction: number): void;
@@ -74,6 +79,8 @@ export async function loadForDownload(
         lib.setValue(actualOut, bytes.length, "i32");
       }),
     write: (data, size) => calls.write(copyBytes(lib, data, size)),
+    controlWrite: (request, size) =>
+      calls.controlWrite(copyBytes(lib, request, size)),
     sleep: (milliseconds) => calls.sleep(milliseconds),
     purge(direction) {
       calls.purge(direction);
@@ -139,13 +146,19 @@ export function createCallAnswers(request: DownloadRequest) {
     setTimeout: (milliseconds) => transport.setTimeout(milliseconds),
     read: (size, onBytes) =>
       toStatus(async () => {
-        const bytes = await transport.read(size);
+        const bytes = await transport.read(size).catch((error: unknown) => {
+          // Some drivers accept a timeout as the end of the data.
+          if (error instanceof TransportError) onBytes(error.received);
+          throw error;
+        });
         // Cutting a packet short would lose data without anyone noticing.
         if (bytes.length > size) return DC_STATUS.PROTOCOL;
         onBytes(bytes);
         return DC_STATUS.SUCCESS;
       }),
     write: (data) => toStatus(() => transport.write(data)),
+    // Every USB transport has it, and only the drivers for USB call this.
+    controlWrite: (request) => toStatus(() => transport.controlWrite!(request)),
     sleep: (milliseconds) => toStatus(() => transport.sleep(milliseconds)),
     purge(direction) {
       if (direction & DC_DIRECTION_INPUT) transport.purgeInput();

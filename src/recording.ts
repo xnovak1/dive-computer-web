@@ -29,7 +29,7 @@ export interface Recording {
    * same limit. Absent if there was none.
    */
   maxDives?: number;
-  /** Every read and write in order, and the end of the connection. */
+  /** Every read, write and control request in order, and the end of the connection. */
   operations: RecordedOperation[];
 }
 
@@ -38,14 +38,15 @@ export interface Recording {
  * failure of the next read or write, because the transport reports it there.
  */
 export interface RecordedOperation {
-  type: "read" | "write" | "close";
+  type: "read" | "write" | "controlWrite" | "close";
   /** When the call was made, in milliseconds since the connection was opened. */
   start: number;
   /** When the call ended, in milliseconds since the connection was opened. */
   end: number;
   /**
    * The received or sent bytes in hexadecimal. Absent if nothing was received,
-   * but present for a write that failed.
+   * but present for a write that failed, and for a read that failed after some
+   * bytes had arrived. A control request starts with its USB setup packet.
    */
   data?: string;
   /**
@@ -125,14 +126,25 @@ function recordTransport(
     setTimeout: (milliseconds) => transport.setTimeout(milliseconds),
     read: (size) =>
       perform({ type: "read" }, async (operation) => {
-        const bytes = await transport.read(size);
-        operation.data = toHex(bytes);
-        return bytes;
+        try {
+          const bytes = await transport.read(size);
+          operation.data = toHex(bytes);
+          return bytes;
+        } catch (error) {
+          if (error instanceof TransportError && error.received.length > 0) {
+            operation.data = toHex(error.received);
+          }
+          throw error;
+        }
       }),
     cancelRead: () => transport.cancelRead(),
     write: (data) =>
       perform({ type: "write", data: toHex(data) }, () =>
         transport.write(data),
+      ),
+    controlWrite: (request) =>
+      perform({ type: "controlWrite", data: toHex(request) }, () =>
+        transport.controlWrite!(request),
       ),
     sleep: (milliseconds) => transport.sleep(milliseconds),
     purgeInput: () => transport.purgeInput(),
