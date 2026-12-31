@@ -1,4 +1,3 @@
-import { DiveComputerError } from "../errors.js";
 import type { Model } from "../models.js";
 import {
   TransportError,
@@ -6,6 +5,8 @@ import {
   type OpenTransport,
 } from "../transport.js";
 import { PacketQueue } from "./packet-queue.js";
+import { openPicker } from "./picker.js";
+import { limitConnecting } from "./timeout.js";
 import { findUsbHidIds } from "./usbhid-ids.js";
 
 /**
@@ -13,20 +14,16 @@ import { findUsbHidIds } from "./usbhid-ids.js";
  * must have known USB IDs, and the browser WebHID.
  */
 export async function chooseUsbHid(model: Model): Promise<ChosenDiveComputer> {
-  const [device] = await navigator.hid.requestDevice({
-    filters: [...findUsbHidIds(model)!],
+  const device = await openPicker(async () => {
+    const [chosen] = await navigator.hid.requestDevice({
+      filters: [...findUsbHidIds(model)!],
+    });
+    return chosen;
   });
-  // Unlike the other device APIs, WebHID does not fail when the picker is closed.
-  if (!device) {
-    throw new DiveComputerError(
-      "noDiveComputerChosen",
-      "No dive computer was chosen",
-    );
-  }
   return {
     async connect() {
       const transport = new UsbHidTransport(device);
-      await transport.open();
+      await limitConnecting(transport.open(), () => transport.close());
       return transport;
     },
   };

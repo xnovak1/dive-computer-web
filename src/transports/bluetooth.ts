@@ -8,7 +8,7 @@ import {
   findBluetoothService,
   type BluetoothService,
 } from "./bluetooth-services.js";
-import { limitConnecting } from "./connect-timeout.js";
+import { limitConnecting } from "./timeout.js";
 import { PacketQueue } from "./packet-queue.js";
 import { openPicker } from "./picker.js";
 

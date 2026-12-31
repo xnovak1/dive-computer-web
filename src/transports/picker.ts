@@ -5,20 +5,25 @@ import { DiveComputerError } from "../errors.js";
  * `noDiveComputerChosen` if the diver chooses nothing.
  */
 export async function openPicker<Device>(
-  request: () => Promise<Device>,
+  request: () => Promise<Device | undefined>,
 ): Promise<Device> {
+  let device: Device | undefined;
+  let cause: unknown;
   try {
-    return await request();
+    device = await request();
   } catch (error) {
     // Browsers also use this name when Bluetooth is not available. Only the
     // message of the cause tells which it was.
-    if (error instanceof DOMException && error.name === "NotFoundError") {
-      throw new DiveComputerError(
-        "noDiveComputerChosen",
-        "No dive computer was chosen",
-        { cause: error },
-      );
+    if (!(error instanceof DOMException && error.name === "NotFoundError")) {
+      throw error;
     }
-    throw error;
+    cause = error;
   }
+  // WebHID does not fail when the picker is closed, but returns nothing.
+  if (device) return device;
+  throw new DiveComputerError(
+    "noDiveComputerChosen",
+    "No dive computer was chosen",
+    cause ? { cause } : undefined,
+  );
 }

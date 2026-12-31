@@ -57,11 +57,13 @@ export interface DownloadCalls extends Pick<
   poll(milliseconds: number): Status;
   setTimeout(milliseconds: number): void;
   /**
-   * Hands over at most `size` bytes before it returns. A failure can come with some
-   * too, which tell libdivecomputer that a reply was cut off.
+   * Hands over at most `size` bytes before it returns a success, or a failure
+   * after some bytes had already arrived.
    */
   read(size: number, onBytes: (bytes: Uint8Array) => void): Status;
   write(data: Uint8Array<ArrayBuffer>): Status;
+  /** Takes a USB setup packet, with any data after it. */
+  controlWrite(request: Uint8Array<ArrayBuffer>): Status;
   sleep(milliseconds: number): Status;
   /** Takes a dc_direction_t. */
   purge(direction: number): Status;
@@ -108,6 +110,8 @@ export async function loadForDownload(
         lib.setValue(actualOut, bytes.length, "i32");
       }),
     write: (data, size) => calls.write(copyBytes(lib, data, size)),
+    controlWrite: (request, size) =>
+      calls.controlWrite(copyBytes(lib, request, size)),
     sleep: (milliseconds) => calls.sleep(milliseconds),
     purge: (direction) => calls.purge(direction),
     onDive: (data, size, id, idSize) =>
@@ -201,6 +205,7 @@ export function createCallAnswers(request: DownloadRequest) {
     read: (size, onBytes) =>
       toStatus(async () => {
         const bytes = await transport.read(size).catch((error: unknown) => {
+          // Some drivers accept a timeout as the end of the data.
           if (error instanceof TransportError) onBytes(error.received);
           throw error;
         });
@@ -210,6 +215,8 @@ export function createCallAnswers(request: DownloadRequest) {
         return DC_STATUS.SUCCESS;
       }),
     write: (data) => toStatus(() => transport.write(data)),
+    // Every USB transport has it, and only the drivers for USB call this.
+    controlWrite: (request) => toStatus(() => transport.controlWrite!(request)),
     sleep: (milliseconds) => toStatus(() => transport.sleep(milliseconds)),
     // Nothing ever waits to be sent, because a write only ends when it has been.
     purge: (direction) =>

@@ -113,6 +113,10 @@ class ReplayTransport implements OpenTransport {
     await this.#perform("write", toHex(data));
   }
 
+  async controlWrite(request: Uint8Array): Promise<void> {
+    await this.#perform("controlWrite", toHex(request));
+  }
+
   async sleep(milliseconds: number): Promise<void> {
     // Browsers can stretch even the shortest timer to 4 ms, which would add up.
     if (this.#speed === "full" || milliseconds < 1) return;
@@ -146,7 +150,8 @@ class ReplayTransport implements OpenTransport {
       );
     }
     if (recorded.failure) {
-      const received = fromHex(recorded.data ?? "");
+      const received =
+        recorded.type === "read" ? fromHex(recorded.data ?? "") : undefined;
       throw new TransportError(recorded.failure, { received });
     }
   }

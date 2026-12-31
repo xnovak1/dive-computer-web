@@ -28,6 +28,7 @@ export class FakeHid {
   #pluggedIn = true;
   #closeNextPicker = false;
   #failNextOpen = false;
+  #stalled: Promise<void> | undefined;
 
   constructor(peripheral: FakeHidPeripheral) {
     this.#peripheral = peripheral;
@@ -47,6 +48,7 @@ export class FakeHid {
       productId: peripheral.productId,
       open: async () => {
         await nextTask();
+        await this.#stalled;
         const isFailing = this.#failNextOpen || !this.#pluggedIn;
         this.#failNextOpen = false;
         if (isFailing) throw notAllowedError("Failed to open the device.");
@@ -94,6 +96,13 @@ export class FakeHid {
   /** Makes the next attempt to open the device fail, as without permission to use it. */
   failNextOpen(): void {
     this.#failNextOpen = true;
+  }
+
+  /** Makes opening the device hang until the returned function is called. */
+  stallOpen(): () => void {
+    let goOn = () => {};
+    this.#stalled = new Promise((resolve) => (goOn = resolve));
+    return goOn;
   }
 
   /** Delivers one report to the page. The number is 0 if it has none. */

@@ -138,6 +138,8 @@ async function answerQuestion(
     }
     case "write":
       return answer(slot, await calls.write(question.data));
+    case "controlWrite":
+      return answer(slot, await calls.controlWrite(question.request));
     case "sleep":
       return answer(slot, await calls.sleep(question.milliseconds));
     case "findDiveToStopAt":

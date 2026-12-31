@@ -44,7 +44,7 @@ test("tells how far the library supports each transport", () => {
     { transport: "ble", librarySupport: "full" },
     { transport: "serial", librarySupport: "experimental" },
     { transport: "usbhid", librarySupport: "experimental" },
-    { transport: "usb", librarySupport: "none" },
+    { transport: "usb", librarySupport: "experimental" },
   ]);
 });
 

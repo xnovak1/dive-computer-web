@@ -5,6 +5,8 @@ import type { ChosenDiveComputer } from "./transport.js";
 import { findBluetoothService } from "./transports/bluetooth-services.js";
 import { chooseBluetooth } from "./transports/bluetooth.js";
 import { chooseSerial } from "./transports/serial.js";
+import { findUsbIds } from "./transports/usb-ids.js";
+import { chooseUsb } from "./transports/usb.js";
 import { findUsbHidIds } from "./transports/usbhid-ids.js";
 import { chooseUsbHid } from "./transports/usbhid.js";
 
@@ -78,7 +80,9 @@ const TRANSPORT_DETAILS: Readonly<Record<Transport, TransportDetails>> = {
     name: "USB",
     deviceApiName: "WebUSB",
     deviceApi: "usb",
-    librarySupport: "none",
+    librarySupport: "experimental",
+    canReach: (model) => findUsbIds(model) !== undefined,
+    choose: chooseUsb,
   },
 };
 

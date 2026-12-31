@@ -28,10 +28,12 @@ export type WorkerQuestion =
   | { type: "poll"; milliseconds: number }
   /** Answered with a dc_status_t. */
   | { type: "purge"; direction: number }
-  /** Answered with a dc_status_t, and the received bytes. */
+  /** Answered with a dc_status_t, and the received bytes, also after a failure. */
   | { type: "read"; size: number }
   /** Answered with a dc_status_t. */
   | { type: "write"; data: Uint8Array<ArrayBuffer> }
+  /** Answered with a dc_status_t. */
+  | { type: "controlWrite"; request: Uint8Array<ArrayBuffer> }
   /** Answered with a dc_status_t. */
   | { type: "sleep"; milliseconds: number }
   /** Answered with the bytes of the id. */

@@ -7,7 +7,7 @@ import {
   type SerialSettings,
   type SerialSignals,
 } from "../transport.js";
-import { limitConnecting } from "./connect-timeout.js";
+import { limitConnecting } from "./timeout.js";
 import { openPicker } from "./picker.js";
 
 /**

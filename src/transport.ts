@@ -11,9 +11,10 @@ export interface OpenTransport {
   /**
    * Waits for bytes from the dive computer. Over Bluetooth and USB HID, one read
    * returns exactly one received packet or report, whatever its size. A USB HID
-   * report starts with its number, if it has one. Over serial, a read returns
-   * exactly as many bytes as asked for. Rejects with a `TransportError` after a
-   * timeout, when the connection is lost or when it is cancelled.
+   * report starts with its number, if it has one. Over USB, a read collects packets
+   * up to the size, but ends early after one that is not full. Over serial, it
+   * returns exactly as many bytes as asked for. Rejects with a `TransportError` after
+   * a timeout, when the connection is lost or when it is cancelled.
    */
   read(size: number): Promise<Uint8Array>;
   /**
@@ -26,6 +27,12 @@ export interface OpenTransport {
    * with zero if it has none. The caller may reuse them once the promise settles.
    */
   write(data: Uint8Array<ArrayBuffer>): Promise<void>;
+  /**
+   * Sends a USB control request, which has the same timeout as a read. It starts
+   * with the 8 bytes of its setup packet, and any data comes after them. Only USB
+   * has this.
+   */
+  controlWrite?(request: Uint8Array<ArrayBuffer>): Promise<void>;
   sleep(milliseconds: number): Promise<void>;
   /** Discards everything received but not yet read. */
   purgeInput(): void | Promise<void>;
@@ -88,12 +95,12 @@ const FAILURE_MESSAGES = {
 export class TransportError extends Error {
   override readonly name = "TransportError";
   readonly reason: keyof typeof FAILURE_MESSAGES;
-  /** What a serial read received before it failed. It is not delivered again. */
+  /** What a failed read had received by then. The next read does not return it. */
   readonly received: Uint8Array;
 
   constructor(
     reason: keyof typeof FAILURE_MESSAGES,
-    options?: ErrorOptions & { received?: Uint8Array },
+    options?: ErrorOptions & { received?: Uint8Array | undefined },
   ) {
     super(FAILURE_MESSAGES[reason], options);
     this.reason = reason;

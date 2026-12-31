@@ -8,9 +8,11 @@ import {
   offerDeviceApis,
   removeWebBluetooth,
 } from "./fakes/browser.js";
+import { COBALT, COBALT_USB } from "./fakes/cobalt.js";
 import { FakeHid } from "./fakes/hid.js";
 import { PEREGRINE, PEREGRINE_BLUETOOTH } from "./fakes/peregrine.js";
 import { FakeSerial } from "./fakes/serial.js";
+import { FakeUsb } from "./fakes/usb.js";
 
 /** Can be reached over both, and libdivecomputer names serial first. */
 const PETREL_2 = {
@@ -81,7 +83,17 @@ test("opens the picker for serial ports for a model whose Bluetooth service is n
   expect((await (await choice).connect()).type).toBe("serial");
 });
 
-test("skips a transport that the library does not support", async () => {
+test("opens the picker for USB devices for a Cobalt", async () => {
+  const usb = new FakeUsb(COBALT_USB).install();
+
+  const choice = chooseDiveComputer(COBALT);
+
+  // At once, while the user action still counts.
+  expect(usb.pickers).toHaveLength(1);
+  expect((await (await choice).connect()).type).toBe("usb");
+});
+
+test("prefers Bluetooth over USB", async () => {
   offerDeviceApis(...ALL_DEVICE_APIS);
   const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
 

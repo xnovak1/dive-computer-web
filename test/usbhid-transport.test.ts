@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 
 import type { Model } from "../src/index.js";
 import { chooseUsbHid } from "../src/transports/usbhid.js";
@@ -62,6 +62,24 @@ test("returns exactly one report per read, queuing those that arrive between rea
   hid.send(0, fromHex("02eeff00"));
   expect(await transport.read(MAX_SIZE)).toEqual(fromHex("01dd0000"));
   expect(await transport.read(MAX_SIZE)).toEqual(fromHex("02eeff00"));
+});
+
+test("gives up on a device that never opens, and closes it if it opens later", async () => {
+  const hid = new FakeHid({ vendorId: 0x2e6c, productId: 0x3201 }).install();
+  const goOn = hid.stallOpen();
+  const chosen = await chooseUsbHid(G2);
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+
+  const failure = expect(chosen.connect()).rejects.toMatchObject({
+    reason: "timeout",
+  });
+  await vi.advanceTimersByTimeAsync(30_000);
+  await failure;
+
+  goOn();
+  await vi.runAllTimersAsync();
+  expect(hid.history).toEqual(["open", "close"]);
 });
 
 test("queues a report that arrives while the device is being opened", async () => {

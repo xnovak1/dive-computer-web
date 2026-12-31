@@ -32,8 +32,8 @@ export interface Recording {
    */
   maxDives?: number;
   /**
-   * Every read and write in order, what else was done with a serial line, and the end
-   * of the connection.
+   * Every read, write and control request in order, what else was done with a serial
+   * line, and the end of the connection.
    */
   operations: RecordedOperation[];
 }
@@ -43,14 +43,22 @@ export interface Recording {
  * failure of the next read or write, because the transport reports it there.
  */
 export interface RecordedOperation {
-  type: "read" | "write" | "close" | "configure" | "setSignals" | "poll";
+  type:
+    | "read"
+    | "write"
+    | "controlWrite"
+    | "configure"
+    | "setSignals"
+    | "poll"
+    | "close";
   /** When the call was made, in milliseconds since the connection was opened. */
   start: number;
   /** When the call ended, in milliseconds since the connection was opened. */
   end: number;
   /**
    * The received or sent bytes in hexadecimal. Absent if nothing was received,
-   * but present for a write that failed, and for a read that failed after some bytes.
+   * but present for a write that failed, and for a read that failed after some
+   * bytes had arrived. A control request starts with its USB setup packet.
    */
   data?: string;
   /** What a serial line was set to, for "configure" and "setSignals". */
@@ -148,6 +156,10 @@ function recordTransport(
     write: (data) =>
       perform({ type: "write", data: toHex(data) }, () =>
         transport.write(data),
+      ),
+    controlWrite: (request) =>
+      perform({ type: "controlWrite", data: toHex(request) }, () =>
+        transport.controlWrite!(request),
       ),
     sleep: (milliseconds) => transport.sleep(milliseconds),
     purgeInput: () => transport.purgeInput(),

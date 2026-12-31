@@ -30,6 +30,7 @@ const calls: DownloadCalls = {
     return value;
   },
   write: (data) => ask({ type: "write", data }).value,
+  controlWrite: (request) => ask({ type: "controlWrite", request }).value,
   sleep: (milliseconds) => ask({ type: "sleep", milliseconds }).value,
   purge: (direction) => ask({ type: "purge", direction }).value,
   onDive: (dive) => send({ type: "onDive", dive }),
