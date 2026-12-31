@@ -15,7 +15,14 @@ export default defineConfig(
   {
     files: ["scripts/**/*.mjs", "test/scripts/*.mjs"],
     languageOptions: {
-      globals: { Buffer: "readonly", console: "readonly", fetch: "readonly" },
+      globals: {
+        Buffer: "readonly",
+        URL: "readonly",
+        clearTimeout: "readonly",
+        console: "readonly",
+        fetch: "readonly",
+        setTimeout: "readonly",
+      },
     },
   },
   {

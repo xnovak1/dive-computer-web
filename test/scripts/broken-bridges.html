@@ -1,0 +1,25 @@
+<!doctype html>
+<title>
+  Stands in for the durability page, with bridges that hang or cannot be tested
+</title>
+<script type="module">
+  const result = { passed: true, outcome: "finished" };
+  const checks = {
+    waiting: () => new Promise(() => {}),
+    blocking() {
+      for (;;);
+    },
+    untestable: () => Promise.reject(new Error("The tab stayed visible")),
+    working: () => Promise.resolve(result),
+  };
+  globalThis.durability = {
+    describe: () =>
+      Promise.resolve({
+        bridges: Object.keys(checks),
+        faults: [{ name: "disconnect", description: "The connection is lost" }],
+        recording: "none.json",
+        libdivecomputerCommit: "0".repeat(40),
+      }),
+    check: (bridge) => checks[bridge](),
+  };
+</script>

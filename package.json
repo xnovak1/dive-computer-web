@@ -23,7 +23,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "durability": "node scripts/durability.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
