@@ -1,7 +1,9 @@
-import type { DiveComputerErrorCode } from "./errors.js";
+import { DiveComputerError, type DiveComputerErrorCode } from "./errors.js";
 import { assertBrowserSupport } from "./libdivecomputer.js";
 import type { Model, Transport } from "./models.js";
+import type { ChosenDiveComputer } from "./transport.js";
 import { findBluetoothService } from "./transports/bluetooth-services.js";
+import { chooseBluetooth } from "./transports/bluetooth.js";
 
 /** Whether a transport works, in this browser and in this library. */
 export interface TransportSupport {
@@ -23,17 +25,58 @@ export interface TransportSupport {
 /** The properties of `navigator` that hold the device APIs. */
 export type DeviceApi = "bluetooth" | "serial" | "hid" | "usb";
 
-interface TransportDetails {
+type TransportDetails = {
+  /** What error messages call the transport and its device API. */
+  name: string;
+  deviceApiName: string;
   deviceApi: DeviceApi;
-  librarySupport: TransportSupport["librarySupport"];
-}
+} & (
+  | { librarySupport: "none" }
+  | {
+      librarySupport: "full" | "experimental";
+      /** Whether the library knows how to reach the model. If absent, it always does. */
+      canReach?: (model: Model) => boolean;
+      /**
+       * Lets the diver choose a dive computer in the browser's device picker. Only
+       * called for a model that can be reached, in a browser with the device API.
+       * Must not await anything before it opens the picker, because browsers only
+       * show that shortly after a user action.
+       */
+      choose: (model: Model) => Promise<ChosenDiveComputer>;
+    }
+);
 
+/** Everything that depends on the transport, the preferred transport first. */
 const TRANSPORT_DETAILS: Readonly<Record<Transport, TransportDetails>> = {
-  ble: { deviceApi: "bluetooth", librarySupport: "full" },
-  serial: { deviceApi: "serial", librarySupport: "none" },
-  usbhid: { deviceApi: "hid", librarySupport: "none" },
-  usb: { deviceApi: "usb", librarySupport: "none" },
+  ble: {
+    name: "Bluetooth",
+    deviceApiName: "Web Bluetooth",
+    deviceApi: "bluetooth",
+    librarySupport: "full",
+    canReach: (model) => findBluetoothService(model) !== undefined,
+    choose: chooseBluetooth,
+  },
+  serial: {
+    name: "serial",
+    deviceApiName: "Web Serial",
+    deviceApi: "serial",
+    librarySupport: "none",
+  },
+  usbhid: {
+    name: "USB HID",
+    deviceApiName: "WebHID",
+    deviceApi: "hid",
+    librarySupport: "none",
+  },
+  usb: {
+    name: "USB",
+    deviceApiName: "WebUSB",
+    deviceApi: "usb",
+    librarySupport: "none",
+  },
 };
+
+const TRANSPORTS = Object.keys(TRANSPORT_DETAILS) as Transport[];
 
 /**
  * Lists every transport, and whether it works in the current browser. Throws a
@@ -42,9 +85,9 @@ const TRANSPORT_DETAILS: Readonly<Record<Transport, TransportDetails>> = {
  */
 export function listTransports(): TransportSupport[] {
   assertBrowserSupport();
-  return (Object.keys(TRANSPORT_DETAILS) as Transport[]).map((transport) => ({
+  return TRANSPORTS.map((transport) => ({
     transport,
-    browserSupport: hasDeviceApi(transport),
+    browserSupport: hasDeviceApi(TRANSPORT_DETAILS[transport]),
     librarySupport: TRANSPORT_DETAILS[transport].librarySupport,
   }));
 }
@@ -60,22 +103,60 @@ export type Obstacle = Extract<
  * browser, or undefined if it can be attempted.
  */
 export function findObstacle(model: Model): Obstacle | undefined {
-  const usable = model.transports.filter((transport) =>
-    canConnect(model, transport),
-  );
-  if (usable.length === 0) return "unsupportedTransport";
-  return usable.some(hasDeviceApi) ? undefined : "unsupportedBrowser";
+  return selectTransport(model).obstacle;
 }
 
-/** Whether this library can connect to the model over the transport, in any browser. */
-function canConnect(model: Model, transport: Transport): boolean {
-  if (TRANSPORT_DETAILS[transport].librarySupport === "none") return false;
-  return transport !== "ble" || findBluetoothService(model) !== undefined;
+/**
+ * Lets the diver choose a dive computer, over the preferred transport of those
+ * that work for the model in the current browser. Fails with the obstacle if none
+ * does. Must be called during a user action.
+ */
+export async function chooseDiveComputer(
+  model: Model,
+): Promise<ChosenDiveComputer> {
+  const selection = selectTransport(model);
+  if (selection.obstacle) {
+    throw new DiveComputerError(selection.obstacle, selection.message);
+  }
+  return selection.choose(model);
+}
+
+type Selection =
+  | {
+      obstacle?: undefined;
+      choose: (model: Model) => Promise<ChosenDiveComputer>;
+    }
+  | { obstacle: Obstacle; message: string };
+
+/** Selects the transport for a download from the model, or tells why there is none. */
+function selectTransport(model: Model): Selection {
+  const available = TRANSPORTS.map((transport) => ({
+    transport,
+    ...TRANSPORT_DETAILS[transport],
+  })).filter((details) => details.librarySupport !== "none");
+  const usable = available.filter(
+    ({ transport, canReach }) =>
+      model.transports.includes(transport) && (canReach?.(model) ?? true),
+  );
+  if (usable.length === 0) {
+    const names = available.map(({ name }) => name).join(" or ");
+    return {
+      obstacle: "unsupportedTransport",
+      message: `${names} is not available for the ${model.vendor} ${model.product}`,
+    };
+  }
+  const selected = usable.find(hasDeviceApi);
+  if (!selected) {
+    const names = usable.map(({ deviceApiName }) => deviceApiName).join(" or ");
+    return {
+      obstacle: "unsupportedBrowser",
+      message: `This browser does not support ${names}, or the page was not loaded over HTTPS`,
+    };
+  }
+  return { choose: selected.choose };
 }
 
 /** Whether the current browser has the device API that the transport needs. */
-export function hasDeviceApi(transport: Transport): boolean {
-  return Boolean(
-    Reflect.get(navigator, TRANSPORT_DETAILS[transport].deviceApi),
-  );
+function hasDeviceApi({ deviceApi }: Pick<TransportDetails, "deviceApi">) {
+  return Boolean(Reflect.get(navigator, deviceApi));
 }

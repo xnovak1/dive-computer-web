@@ -1,6 +1,5 @@
 import { DiveComputerError } from "../errors.js";
 import type { Model } from "../models.js";
-import { hasDeviceApi } from "../support.js";
 import {
   TransportError,
   type ChosenDiveComputer,
@@ -25,26 +24,13 @@ const CLOSE_GRACE_MS = 500;
 const CONNECT_TIMEOUT_MS = 30_000;
 
 /**
- * Lets the diver choose a dive computer in the browser's device picker.
- * Must be called during a user action.
+ * Lets the diver choose a dive computer in the browser's device picker. The model
+ * must have a known Bluetooth service, and the browser Web Bluetooth.
  */
 export async function chooseBluetooth(
   model: Model,
 ): Promise<ChosenDiveComputer> {
-  const known = findBluetoothService(model);
-  if (!known) {
-    throw new DiveComputerError(
-      "unsupportedTransport",
-      `Bluetooth is not available for the ${model.vendor} ${model.product}`,
-    );
-  }
-  if (!hasDeviceApi("ble")) {
-    throw new DiveComputerError(
-      "unsupportedBrowser",
-      "This browser does not support Web Bluetooth, or the page was not loaded over HTTPS",
-    );
-  }
-
+  const known = findBluetoothService(model)!;
   const device = await requestDevice({
     // A device matches one of these. The names are needed as well, because a
     // dive computer may not advertise its service.

@@ -1,6 +1,5 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 
-import type { Model } from "../src/index.js";
 import { chooseBluetooth } from "../src/transports/bluetooth.js";
 import { FakeBluetooth, fromHex } from "./fakes/bluetooth.js";
 import { PEREGRINE, PEREGRINE_BLUETOOTH } from "./fakes/peregrine.js";
@@ -34,21 +33,6 @@ test("asks for devices with a Shearwater service or name only", async () => {
     },
   ]);
 });
-
-test.each([
-  { vendor: "Suunto", product: "EON Steel", transports: ["ble", "usbhid"] },
-  { vendor: "Shearwater", product: "Predator", transports: ["serial"] },
-] satisfies Model[])(
-  "refuses the $vendor $product without opening the device picker",
-  async (model) => {
-    const bluetooth = new FakeBluetooth(PEREGRINE_BLUETOOTH).install();
-
-    await expect(chooseBluetooth(model)).rejects.toMatchObject({
-      code: "unsupportedTransport",
-    });
-    expect(bluetooth.pickers).toEqual([]);
-  },
-);
 
 test("disconnects when the chosen device lacks the expected service", async () => {
   const bluetooth = new FakeBluetooth({

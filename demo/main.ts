@@ -14,7 +14,7 @@ import {
   type TransportSupport,
 } from "../src/index.js";
 import { record, type Recording } from "../src/recording.js";
-import { chooseBluetooth } from "../src/transports/bluetooth.js";
+import { chooseDiveComputer } from "../src/support.js";
 import { createDiveItem } from "./dive-item.js";
 import { describeError, ERROR_MESSAGES } from "./error-message.js";
 
@@ -168,7 +168,12 @@ async function download(model: Model): Promise<void> {
     const bridge = BRIDGES[bridgeSelect.value]!;
     const dives = recordOption.checked
       ? downloadAndRecord(bridge, model, options)
-      : downloadThrough(bridge, () => chooseBluetooth(model), model, options);
+      : downloadThrough(
+          bridge,
+          () => chooseDiveComputer(model),
+          model,
+          options,
+        );
     for await (const dive of dives) {
       diveList.append(createDiveItem(dive));
       downloadStatus.textContent = `Downloading… ${++count} dives so far`;
@@ -211,7 +216,7 @@ function downloadAndRecord(
     : undefined;
   const choose = record(
     model,
-    () => chooseBluetooth(model),
+    () => chooseDiveComputer(model),
     offerRecording,
     maxDives,
   );
