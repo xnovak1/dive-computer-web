@@ -48,6 +48,10 @@ globalThis.benchmark = {
       dives.push(dive);
     }
     if (dives.length === 0) throw new Error("The recording has no dives");
+    // Less work than for the other bridges must not count as a better result.
+    if (dives.some(({ parsed }) => !parsed)) {
+      throw new Error(`The ${bridgeName} bridge could not parse every dive`);
+    }
   },
 };
 

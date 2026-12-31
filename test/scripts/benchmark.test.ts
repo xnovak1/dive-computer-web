@@ -73,12 +73,12 @@ function between(low: number, high: number) {
 
 // They run at the same time, because each one mostly waits for its browser.
 test.concurrent(
-  "costs that are known in advance are measured until they are precise, also in a worker",
+  "costs that are known in advance are measured, also those of a worker",
   { timeout: 240_000 },
   async () => {
     const results = await runBenchmark(
       ...["--page", "test/scripts/known-costs.html"],
-      ...["--repeats", "2", "--precision", "50"],
+      ...["--repeats", "6", "--full-speed-repeats", "6", "--precision", "50"],
     );
 
     // Both are busy for 300 ms, and wait for another 300 ms at original timing.
@@ -148,7 +148,7 @@ test.concurrent(
   { timeout: 240_000 },
   async () => {
     const { exitCode, summary, runs, sizes, ...details } = await runBenchmark(
-      ...["--repeats", "2", "--max-repeats", "2"],
+      ...["--repeats", "2", "--full-speed-repeats", "2"],
     );
 
     expect(details).toEqual({
@@ -163,7 +163,7 @@ test.concurrent(
       },
       libdivecomputerCommit: expect.stringMatching(/^[0-9a-f]{40}$/) as string,
       recording: "fake-peregrine.json",
-      settings: { minRepeats: 2, maxRepeats: 2, precisionPercent: 4 },
+      settings: { repeats: 2, fullSpeedRepeats: 2, precisionPercent: 4 },
       isPrecise: false,
     });
     expect(exitCode).toBe(1);
@@ -171,23 +171,21 @@ test.concurrent(
     const bridges = ["JSPI", "Asyncify", "worker"];
     // Each round starts with another bridge, so that none always has the same place.
     const order = [...bridges, "Asyncify", "worker", "JSPI"];
-    const timed = {
-      totalTime: expect.any(Number) as number,
-      cpuTime: expect.any(Number) as number,
-      longestFreeze: expect.any(Number) as number,
-    };
-    expect(runs).toEqual([
-      ...order.map((bridge) => ({ bridge, speed: "original", ...timed })),
-      ...order.map((bridge) => ({ bridge, speed: "full", ...timed })),
-      ...order.map((bridge) => ({
-        bridge,
-        speed: "full",
-        memory: expect.any(Number) as number,
-      })),
-    ]);
+    const number = expect.any(Number) as number;
+    expect(runs).toEqual(
+      [
+        { speed: "original", totalTime: number, cpuTime: number },
+        { speed: "full", totalTime: number, cpuTime: number },
+        { speed: "original", longestFreeze: number },
+        { speed: "full", longestFreeze: number },
+        { speed: "full", memory: number },
+      ].flatMap((run) => order.map((bridge) => ({ bridge, ...run }))),
+    );
     // The recording takes 430 ms. Nothing makes a replay at full speed wait.
     for (const { speed, totalTime } of runs) {
-      if (speed === "original") expect(totalTime).toBeGreaterThan(430);
+      if (speed === "original" && totalTime !== undefined) {
+        expect(totalTime).toBeGreaterThan(430);
+      }
     }
     expect(summary).toHaveLength(bridges.length * 7);
 

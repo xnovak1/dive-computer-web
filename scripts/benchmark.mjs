@@ -48,17 +48,20 @@ const { values: options } = parseArgs({
         "../test/recordings/shearwater-peregrine-2026-12-27.json",
       ),
     },
-    // Every bridge downloads this many times, and then until the results are precise.
+    // How many times each bridge downloads for each measurement, at original timing and
+    // at full speed. Downloads at full speed are short, but vary more.
     repeats: { type: "string", default: "30" },
-    "max-repeats": { type: "string", default: "100" },
+    "full-speed-repeats": { type: "string", default: "100" },
     // How far a 95% confidence interval may reach from the typical value, in percent.
     precision: { type: "string", default: "4" },
     // Another page only stands in for it in the test of this command.
     page: { type: "string", default: "benchmark/index.html" },
   },
 });
-const minRepeats = readNumber("repeats");
-const maxRepeats = Math.max(minRepeats, readNumber("max-repeats"));
+const repeats = {
+  original: readNumber("repeats"),
+  full: readNumber("full-speed-repeats"),
+};
 const precision = readNumber("precision");
 const output = path.resolve(options.output);
 const recordingPath = path.resolve(options.recording);
@@ -102,7 +105,10 @@ try {
   for (const { speed, measure } of [
     { speed: "original", measure: measureTimes },
     { speed: "full", measure: measureTimes },
-    // On its own, because it interrupts the download.
+    // These need downloads of their own, because tracing takes CPU time, and measuring
+    // the memory interrupts the download.
+    { speed: "original", measure: measureFreeze },
+    { speed: "full", measure: measureFreeze },
     { speed: "full", measure: measureMemory },
   ]) {
     const results = await repeat(bridges, speed, async (bridge) => ({
@@ -122,7 +128,11 @@ try {
     machine: describeMachine(),
     libdivecomputerCommit,
     recording: path.basename(recordingPath),
-    settings: { minRepeats, maxRepeats, precisionPercent: precision },
+    settings: {
+      repeats: repeats.original,
+      fullSpeedRepeats: repeats.full,
+      precisionPercent: precision,
+    },
     // Whether every typical value that has to be precise is.
     isPrecise,
     sizes,
@@ -134,7 +144,7 @@ try {
   console.log(`Saved the results to ${output}`);
   if (!isPrecise) {
     console.error(
-      `Some results are still not precise after ${maxRepeats} downloads. Close other programs, or raise --max-repeats`,
+      "Some results are not precise. Close other programs, or raise --repeats and --full-speed-repeats",
     );
     process.exitCode = 1;
   }
@@ -150,12 +160,13 @@ function readNumber(name) {
 }
 
 /**
- * Downloads with every bridge in turn, one download at a time, until the results are
- * precise. When to stop must not depend on how the bridges compare (ADR 0001).
+ * Downloads with every bridge in turn, one download at a time. The number of rounds is
+ * fixed, because stopping as soon as the results look precise would favour results that
+ * only do so by chance.
  */
 async function repeat(bridges, speed, measure) {
   const runs = [];
-  for (let round = 0; ; round++) {
+  for (let round = 0; round < repeats[speed]; round++) {
     // Each round starts with another bridge, so that none always has the same place.
     const first = round % bridges.length;
     for (const bridge of [
@@ -164,13 +175,9 @@ async function repeat(bridges, speed, measure) {
     ]) {
       runs.push(await measure(bridge));
     }
-    const count = round + 1;
-    const summary = summarizeRuns(runs, bridges, speed);
-    console.log(`Finished round ${count} at ${speed} speed`);
-    if (count >= minRepeats && (arePrecise(summary) || count >= maxRepeats)) {
-      return { runs, summary };
-    }
+    console.log(`Round ${round + 1} of ${repeats[speed]} at ${speed} speed`);
   }
+  return { runs, summary: summarizeRuns(runs, bridges, speed) };
 }
 
 function summarizeRuns(runs, bridges, speed) {
@@ -226,16 +233,14 @@ function describeMachine() {
 
 /** Measures how long a download takes, and how busy it keeps the computer. */
 async function measureTimes(opened, bridge, speed) {
-  const { page, pageSession, browserSession } = opened;
+  const { pageSession } = opened;
   await pageSession.send("Performance.enable");
-  const stopTracing = await startTracing(browserSession, ["toplevel"]);
   const cpuTimeBefore = await readCpuTime(pageSession);
-  const totalTime = await download(page, bridge, speed);
+  const totalTime = await download(opened, bridge, speed);
   const cpuTime = (await readCpuTime(pageSession)) - cpuTimeBefore;
   return {
     totalTime: roundToTenths(totalTime),
     cpuTime: roundToTenths(cpuTime),
-    longestFreeze: roundToTenths(findLongestFreeze(await stopTracing())),
   };
 }
 
@@ -243,6 +248,14 @@ async function measureTimes(opened, bridge, speed) {
 async function readCpuTime(pageSession) {
   const { metrics } = await pageSession.send("Performance.getMetrics");
   return metrics.find(({ name }) => name === "ProcessTime").value * 1000;
+}
+
+async function measureFreeze(opened, bridge, speed) {
+  const stopTracing = await startTracing(opened.browserSession, ["toplevel"]);
+  await download(opened, bridge, speed);
+  return {
+    longestFreeze: roundToTenths(findLongestFreeze(await stopTracing())),
+  };
 }
 
 /**
@@ -272,11 +285,8 @@ function findMark(events, name) {
  * Measures how much more memory the page uses at the end of a download than before it,
  * while everything that the download needs is still there.
  */
-async function measureMemory(
-  { page, pageSession, browserSession },
-  bridge,
-  speed,
-) {
+async function measureMemory(opened, bridge, speed) {
+  const { page, pageSession, browserSession } = opened;
   const stopTracing = await startTracing(browserSession, [
     "disabled-by-default-memory-infra",
   ]);
@@ -292,7 +302,7 @@ async function measureMemory(
     secondDump = requestDump();
     await page.waitForTimeout(MEMORY_PAUSE_MS);
   });
-  await download(page, bridge, speed);
+  await download(opened, bridge, speed);
   await secondDump;
 
   const events = await stopTracing();
@@ -310,9 +320,7 @@ async function measureMemory(
 }
 
 /** Runs a download, and returns how long it took in milliseconds. */
-async function download(page, bridge, speed) {
-  // Passed on its own, so that this is not measured.
-  const recordingHandle = await page.evaluateHandle((data) => data, recording);
+async function download({ page, recordingHandle }, bridge, speed) {
   const timeLimit = recording.operations.at(-1).end / 1000 + TIME_LIMIT;
   return limitTime(
     page.evaluate(
@@ -365,10 +373,16 @@ async function withPage(url, action) {
   try {
     const page = await browser.newPage();
     await page.goto(url);
+    // Handed over in advance, so that this is not measured.
+    const recordingHandle = await page.evaluateHandle(
+      (data) => data,
+      recording,
+    );
     await page.waitForTimeout(SETTLE_MS);
     return await action({
       browser,
       page,
+      recordingHandle,
       pageSession: await page.context().newCDPSession(page),
       browserSession: await browser.newBrowserCDPSession(),
     });
