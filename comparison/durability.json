@@ -1,0 +1,122 @@
+{
+  "date": "2026-12-31T14:24:36.542Z",
+  "browser": "Chromium 159.0.8154.112",
+  "platform": "linux",
+  "libdivecomputerCommit": "39f9bac7ed4f9ea7368a1bd6ebc0a2b41588cdf3",
+  "recording": "shearwater-peregrine-2026-12-27.json",
+  "timeLimitSeconds": 60,
+  "faults": [
+    {
+      "name": "disconnect",
+      "description": "The connection is lost in the middle of a dive"
+    },
+    {
+      "name": "lateData",
+      "description": "A packet arrives 2 seconds late, but before the read times out"
+    },
+    {
+      "name": "lostData",
+      "description": "The last packet of a reply never arrives"
+    },
+    {
+      "name": "hiddenTab",
+      "description": "The tab is hidden in the middle of a dive, until the download has ended"
+    },
+    {
+      "name": "cancel",
+      "description": "The download is cancelled while a read is waiting"
+    }
+  ],
+  "results": [
+    {
+      "bridge": "JSPI",
+      "fault": "disconnect",
+      "passed": true,
+      "outcome": "connectionLost"
+    },
+    {
+      "bridge": "JSPI",
+      "fault": "lateData",
+      "passed": true,
+      "outcome": "finished"
+    },
+    {
+      "bridge": "JSPI",
+      "fault": "lostData",
+      "passed": true,
+      "outcome": "timeout"
+    },
+    {
+      "bridge": "JSPI",
+      "fault": "hiddenTab",
+      "passed": true,
+      "outcome": "finished"
+    },
+    {
+      "bridge": "JSPI",
+      "fault": "cancel",
+      "passed": true,
+      "outcome": "cancelled"
+    },
+    {
+      "bridge": "Asyncify",
+      "fault": "disconnect",
+      "passed": true,
+      "outcome": "connectionLost"
+    },
+    {
+      "bridge": "Asyncify",
+      "fault": "lateData",
+      "passed": true,
+      "outcome": "finished"
+    },
+    {
+      "bridge": "Asyncify",
+      "fault": "lostData",
+      "passed": true,
+      "outcome": "timeout"
+    },
+    {
+      "bridge": "Asyncify",
+      "fault": "hiddenTab",
+      "passed": true,
+      "outcome": "finished"
+    },
+    {
+      "bridge": "Asyncify",
+      "fault": "cancel",
+      "passed": true,
+      "outcome": "cancelled"
+    },
+    {
+      "bridge": "worker",
+      "fault": "disconnect",
+      "passed": true,
+      "outcome": "connectionLost"
+    },
+    {
+      "bridge": "worker",
+      "fault": "lateData",
+      "passed": true,
+      "outcome": "finished"
+    },
+    {
+      "bridge": "worker",
+      "fault": "lostData",
+      "passed": true,
+      "outcome": "timeout"
+    },
+    {
+      "bridge": "worker",
+      "fault": "hiddenTab",
+      "passed": true,
+      "outcome": "finished"
+    },
+    {
+      "bridge": "worker",
+      "fault": "cancel",
+      "passed": true,
+      "outcome": "cancelled"
+    }
+  ]
+}

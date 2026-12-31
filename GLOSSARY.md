@@ -44,6 +44,10 @@ _Avoid_: Log, trace, dump, fixture
 Running a **Download** against a **Recording** in place of a real **Dive computer**.
 _Avoid_: Simulation, emulation, mock
 
+**Fault**:
+Something that goes wrong with the connection or the page during a **Download**, caused on purpose in a **Replay** to see how a **Bridge** copes.
+_Avoid_: Failure (what a **Download** can end with), error
+
 **Bridge**:
 A way of letting libdivecomputer, which waits for bytes, work with a browser **Transport**, which cannot wait. There are three: the JSPI bridge, the Asyncify bridge and the worker bridge.
 _Avoid_: Approach, strategy, backend
