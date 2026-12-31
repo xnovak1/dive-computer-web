@@ -14,11 +14,27 @@ This was written down before the first complete benchmark run. Three measurement
 
 Two bridges nearly tie on a measurement if their typical values differ by 10% or less of the smaller one, or if the ranges that hold the middle half of their runs overlap. The size has no such range, because it is always the same.
 
-The typical value is the median, but the mean for the CPU time. This is the only change since a trial with a single download per bridge and speed, and was made before the first complete run. The trial showed that Chromium measures CPU time in steps of 10 ms, while a download at full speed only needs about 50 to 110 ms. These errors cancel out in a mean, but not in a median.
+A bridge beats another one if it is clearly better on at least one of the three and clearly worse on none. Anything else is a near tie between the two, and the simpler one wins. From the simplest, the order is:
 
-Every download is repeated at least 30 times per bridge, and then until the 95% confidence interval of the typical value reaches at most 4% to either side of it, or after 100 times. This goes for the total time, the CPU time and the memory, but not for the longest page freeze, which depends on a single moment. The intervals of two typical values that differ by more than 10% then cannot overlap, so a clear difference is also a statistically significant one. A value that is still not precise after 100 times is marked as such, and does not decide. When to stop only depends on how precise the values are, never on whether the bridges differ, because stopping at the first significant difference would find one where there is none.
+1. **JSPI** needs nothing but a feature of the browser.
+2. **Asyncify** also rewrites the code of libdivecomputer, with settings that can break a driver.
+3. **Worker** also needs a thread, messages, shared memory and special headers from the hosting.
 
-A bridge beats another one if it is clearly better on at least one of the three and clearly worse on none. Anything else is a near tie between the two, and the simpler one wins. Page freezes, memory and downloads at full speed are measured and reported, but do not decide.
+Page freezes, memory and downloads at full speed are measured and reported, but do not decide.
+
+### How often each download is repeated
+
+A clear difference also has to be a statistically significant one. So the total time, the CPU time and the memory need a 95% confidence interval that reaches at most 4% to either side of the typical value. The intervals of two values that differ by more than 10% then cannot overlap. If one is wider, the benchmarks have to run again with more repeats before anything is decided. The longest page freeze is left out, because it depends on a single moment.
+
+Each bridge downloads 30 times at original timing and 100 times at full speed. A pilot, whose numbers are not used, showed that about 18 and 55 are needed. The number is fixed in advance, because stopping as soon as the results look precise, or different, would favour results that only do so by chance.
+
+### What changed after the first trials
+
+The first version of this rule used the median for everything, and repeated each download until the results were precise. Three things changed after trials with a few downloads, but before the first complete run:
+
+- **The typical value of the CPU time is the mean.** Chromium measures CPU time in steps of 10 ms, but a download at full speed only takes about 50 to 110 ms of it. These errors cancel out in a mean, but not in a median.
+- **The number of repeats is fixed,** for the reason above.
+- **The order from the simplest bridge on** was added, because the rule did not say which one that is.
 
 ## Consequences
 

@@ -49,7 +49,7 @@ const { values: options } = parseArgs({
       ),
     },
     // How many times each bridge downloads for each measurement, at original timing and
-    // at full speed. Downloads at full speed are short, but vary more.
+    // at full speed, which varies more. ADR 0001 tells why.
     repeats: { type: "string", default: "30" },
     "full-speed-repeats": { type: "string", default: "100" },
     // How far a 95% confidence interval may reach from the typical value, in percent.
