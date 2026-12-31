@@ -28,7 +28,8 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc",
     "test": "vitest run --project browser --project scripts",
-    "test:package": "npm run build:js && vitest run --project package"
+    "test:package": "npm run build:js && vitest run --project package",
+    "durability": "node scripts/durability.mjs"
   },
   "engines": {
     "node": ">=22.13.0"

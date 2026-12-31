@@ -247,6 +247,7 @@ npm run build:wasm
 | `npm run format`       | Formats the code with Prettier                                         |
 | `npm run typecheck`    | Checks the types                                                       |
 | `npm run build`        | Builds the `.wasm` files and the package in `dist`                     |
+| `npm run durability`   | Checks how every bridge copes with [faults](#durability)               |
 
 ### The package
 
@@ -290,6 +291,23 @@ The worker bridge needs no suspending at all, because libdivecomputer may block 
 - **The page does everything that involves the transport**, because Web Bluetooth does not exist in workers. For each read, write and sleep, for everything that only serial or USB has, and each time libdivecomputer discards old input or checks for a cancel, the worker sends it a message and blocks until the answer is in the shared memory. A read usually takes two of these round trips, because such a check comes before it.
 - **Each download starts its own worker**, which ends with the download, also after a cancel or a failure. If the page itself fails because of a bug, Chrome takes 2 seconds to end a blocked worker.
 - **The build is loaded twice**, in the worker for the download and in the page for parsing the dives.
+
+### Durability
+
+`npm run durability` causes the same faults with every bridge and saves how each one copes in `comparison/durability.json`. It takes about 20 seconds, needs the same Chromium as the tests, and also runs as one of them.
+
+| Fault        | What happens in the middle of a dive                            |
+| ------------ | --------------------------------------------------------------- |
+| `disconnect` | The connection is lost                                          |
+| `lateData`   | A packet arrives 2 seconds late, but before the read times out  |
+| `lostData`   | The last packet of a reply never arrives, so the read times out |
+| `hiddenTab`  | The tab is hidden until the download has ended                  |
+| `cancel`     | The download is cancelled while a read is waiting               |
+
+- **A bridge passes** if the download delivers every dive or fails with a clear error, which is a `DiveComputerError` that fits the fault, or the reason of the signal after a cancel. A cancel must not hide any other error. With `lateData` and `hiddenTab` the connection still works, so the download has to finish. After that, a download without a fault has to work on the same page.
+- **A bridge that hangs fails** after 60 seconds, which `npm run durability -- --time-limit 30` changes. Every check has its own browser, so not even a blocked page holds up the others. If a fault could not be caused, for example because the tab stayed visible, the outcome is `notTested`, and the command fails after saving the results.
+- **Every bridge gets exactly the same fault,** because it is written into the recording of the real Peregrine, always at the same read. The replay fails if a bridge reacts differently from what libdivecomputer does in that case. It runs at full speed, except for 20 operations from the fault on.
+- **The tab is really hidden,** by minimising its window, so the browser slows down its timers to about one per second. The replay uses such timers, too, so its packets arrive later than those of a real dive computer would. The tab is only hidden for a few seconds. Chrome slows down timers even more after 5 minutes, which is not tested.
 
 ### Recordings
 
