@@ -51,7 +51,7 @@ const { values: options } = parseArgs({
     // How many times each bridge downloads for each measurement, at original timing and
     // at full speed, which varies more. ADR 0001 tells why.
     repeats: { type: "string", default: "30" },
-    "full-speed-repeats": { type: "string", default: "100" },
+    "full-speed-repeats": { type: "string", default: "300" },
     // How far a 95% confidence interval may reach from the typical value, in percent.
     precision: { type: "string", default: "4" },
     // Another page only stands in for it in the test of this command.

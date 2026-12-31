@@ -340,7 +340,7 @@ What they include, and what to know about them:
 
 #### How many times each download is repeated
 
-One download says little, because other programs, compiling in the background and garbage collection change every number. So for each measurement, each bridge downloads 30 times at original timing and 100 times at full speed, where the numbers vary more.
+One download says little, because other programs, compiling in the background and garbage collection change every number. So for each measurement, each bridge downloads 30 times at original timing and 300 times at full speed, where the numbers vary more.
 
 - **`typicalValue`** is the median, which a few disturbed runs hardly change. For the CPU time it is the mean, because the steps of its clock cancel out in a mean, but not in a median. `statistic` tells which one it is.
 - **The spread** is given by `middleHalf`, which leaves out the lowest and the highest quarter of the runs, and by `range`, from the lowest to the highest.
