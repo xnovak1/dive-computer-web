@@ -7,6 +7,7 @@ import {
 import { toHex } from "../src/hex.js";
 import { replay } from "../src/replay.js";
 import type { ChooseDiveComputer } from "../src/transport.js";
+import { beforeOperation } from "../test/before-operation.js";
 import { injectFault, type Fault } from "./faults.js";
 import { DIVES, FAULT_POSITION, RECORDING } from "./recording.js";
 
@@ -46,16 +47,20 @@ export async function checkFault(
   };
   const faulty = await download(
     bridge,
-    beforeRead(replay(recording, "original"), FAULT_POSITION, (timeout) => {
-      causing = Promise.resolve(
-        fault.beforeRead?.({
-          cancel: () => controller.abort(),
-          hideTab: () => tab.setHidden(true),
-          waitForTimeout: () => waitForTimeout(timeout),
-        }),
-      );
-      return causing;
-    }),
+    beforeOperation(
+      replay(recording, "original"),
+      FAULT_POSITION,
+      (timeout) => {
+        causing = Promise.resolve(
+          fault.beforeRead?.({
+            cancel: () => controller.abort(),
+            hideTab: () => tab.setHidden(true),
+            waitForTimeout: () => waitForTimeout(timeout),
+          }),
+        );
+        return causing;
+      },
+    ),
     controller.signal,
   );
   // The bridge is not to blame if this failed.
@@ -172,45 +177,6 @@ function watchErrors(
         },
       };
     },
-  };
-}
-
-/**
- * Calls the action right before the read at a position in the recording, which waits for
- * it. The action gets the timeout of the read. Only for transports without operations
- * other than reads and writes.
- */
-function beforeRead(
-  choose: ChooseDiveComputer,
-  position: number,
-  action: (timeout: number) => Promise<void>,
-): ChooseDiveComputer {
-  return async () => {
-    const chosen = await choose();
-    return {
-      async connect() {
-        const transport = await chosen.connect();
-        const read = transport.read.bind(transport);
-        const write = transport.write.bind(transport);
-        const setTimeout = transport.setTimeout.bind(transport);
-        let next = 0;
-        let timeout = -1;
-        return Object.assign(transport, {
-          async read(size: number) {
-            if (next++ === position) await action(timeout);
-            return read(size);
-          },
-          write(data: Uint8Array<ArrayBuffer>) {
-            next++;
-            return write(data);
-          },
-          setTimeout(milliseconds: number) {
-            timeout = milliseconds;
-            setTimeout(milliseconds);
-          },
-        });
-      },
-    };
   };
 }
 

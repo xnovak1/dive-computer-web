@@ -5,6 +5,7 @@ import { readLibdivecomputerCommit } from "../src/libdivecomputer.js";
 import type { Recording } from "../src/recording.js";
 import { replay, type ReplaySpeed } from "../src/replay.js";
 import type { ChooseDiveComputer } from "../src/transport.js";
+import { beforeOperation } from "../test/before-operation.js";
 import { BRIDGES } from "../test/bridges.js";
 
 /** What the command calls. */
@@ -56,27 +57,8 @@ function pauseBeforeEnd(
   { operations }: Recording,
   action: () => Promise<void>,
 ): ChooseDiveComputer {
-  let remaining = operations.filter(
+  const count = operations.filter(
     ({ type }) => type === "read" || type === "write",
   ).length;
-  return async () => {
-    const chosen = await choose();
-    return {
-      async connect() {
-        const transport = await chosen.connect();
-        const read = transport.read.bind(transport);
-        const write = transport.write.bind(transport);
-        return Object.assign(transport, {
-          async read(size: number) {
-            if (--remaining === 0) await action();
-            return read(size);
-          },
-          async write(data: Uint8Array<ArrayBuffer>) {
-            if (--remaining === 0) await action();
-            return write(data);
-          },
-        });
-      },
-    };
-  };
+  return beforeOperation(choose, count - 1, action);
 }

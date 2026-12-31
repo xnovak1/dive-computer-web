@@ -1,11 +1,9 @@
-import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { statSync } from "node:fs";
 import process from "node:process";
-import { promisify } from "node:util";
 
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
+
+import { runCommand } from "./run-command.js";
 
 const RECORDING = "test/recordings/fake-peregrine.json";
 const MEGABYTE = 2 ** 20;
@@ -47,24 +45,14 @@ interface Results {
 }
 
 /** Runs the command, and returns its exit code and the results that it saved. */
-async function runBenchmark(...options: string[]) {
-  const dir = mkdtempSync(path.join(tmpdir(), "benchmark-"));
-  onTestFinished(() => rmSync(dir, { recursive: true }));
-  const output = path.join(dir, "results", "benchmark.json");
-  const exitCode = await promisify(execFile)(process.execPath, [
+const runBenchmark = (...options: string[]) =>
+  runCommand<Results>(
     "scripts/benchmark.mjs",
-    ...["--output", output],
     ...["--recording", RECORDING],
     ...options,
-  ]).then(
-    () => 0,
-    (error: { code: number }) => error.code,
   );
-  const saved = JSON.parse(readFileSync(output, "utf8")) as Results;
-  return { exitCode, ...saved };
-}
 
-/** Returns the summary of a measurement, for each bridge and speed. */
+/** Returns the typical values of a measurement, for each bridge and speed. */
 function findTypicalValues({ summary }: Results, measurement: string) {
   return Object.fromEntries(
     summary

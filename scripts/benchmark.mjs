@@ -233,9 +233,9 @@ async function measureTimes(opened, bridge, speed) {
   const totalTime = await download(page, bridge, speed);
   const cpuTime = (await readCpuTime(pageSession)) - cpuTimeBefore;
   return {
-    totalTime: round(totalTime),
-    cpuTime: round(cpuTime),
-    longestFreeze: round(findLongestFreeze(await stopTracing())),
+    totalTime: roundToTenths(totalTime),
+    cpuTime: roundToTenths(cpuTime),
+    longestFreeze: roundToTenths(findLongestFreeze(await stopTracing())),
   };
 }
 
@@ -377,7 +377,7 @@ async function withPage(url, action) {
   }
 }
 
-/** Rounds milliseconds to what browsers measure. */
-function round(milliseconds) {
+/** Rounds milliseconds, because more digits would only be noise. */
+function roundToTenths(milliseconds) {
   return Math.round(milliseconds * 10) / 10;
 }

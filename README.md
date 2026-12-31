@@ -316,7 +316,7 @@ The worker bridge needs no suspending at all, because libdivecomputer may block 
 
 | Measurement     | What it is                                                                             |
 | --------------- | -------------------------------------------------------------------------------------- |
-| `totalTime`     | From the start of the download until the last dive is parsed, in milliseconds          |
+| `totalTime`     | From the start of the download until its end, in milliseconds                          |
 | `cpuTime`       | CPU time of the page during the download, in milliseconds                              |
 | `longestFreeze` | The longest time that the page could not react to anything, in milliseconds            |
 | `memory`        | How much more memory the page uses at the end of the download than before it, in bytes |
@@ -325,10 +325,10 @@ The worker bridge needs no suspending at all, because libdivecomputer may block 
 What they include, and what to know about them:
 
 - **Replays:** every bridge downloads the same recording of the real Peregrine, once at original timing, which takes 34 seconds, and once at full speed, where the dive computer answers immediately. `speed` tells which. Use `--recording` for another one, for example a longer one that is not in the repository. Only its file name is saved.
-- **Total time** includes loading and compiling the `.wasm` file from a server on the same computer, but not the device picker and connecting, which a replay does not have.
+- **Total time** includes loading and compiling the `.wasm` file from a server on the same computer, parsing the dives and closing the connection, which alone takes half a second at original timing. It does not include the device picker and connecting, which a replay does not have.
 - **CPU time** comes from Chrome's developer tools protocol. It counts all threads of the page's process, so also web workers, compiling and garbage collection. It moves in steps of 10 ms on Linux, and may be coarser on other systems, so a single value says little about a download at full speed. Chromium's finer clocks for single threads are not used, because they miss some of the work, and more with one bridge than with another.
 - **The longest freeze** is the longest task on the main thread in a trace of the browser. From about 50 ms on, a page feels slow.
-- **Memory** is the private memory of the page's process, so also that of web workers and WebAssembly. It is measured in downloads of its own, at full speed, because they are held for half a second right before the last read or write. All dives have arrived by then, but nothing has been released yet.
+- **Memory** is the private memory of the page's process, so also that of web workers and WebAssembly. It is measured in downloads of its own, at full speed, because they are held for half a second right before the last read or write. All dives have arrived by then, and the bridge still has everything it needs. The page collects its garbage before both readings, but a worker cannot, because it is blocked.
 - **The sizes** are those of the package if it shipped that bridge. The whole public API is built and minified by Vite. Each file is compressed on its own with gzip level 9. The JavaScript of the worker bridge includes the script of its worker.
 - **Every download gets its own browser**, so that nothing is left over from an earlier one. The page is built, as for an application. Only one download runs at a time, and the bridges take turns, so that a computer that slows down affects all of them.
 
@@ -342,10 +342,11 @@ One download says little, because other programs, compiling in the background an
 - **`isPrecise`** is true if this interval reaches at most 4% to either side of the typical value. If two bridges then differ by more than 10%, their intervals cannot overlap, so the difference is statistically significant. The longest freeze does not have to be precise, because it depends on a single moment.
 - **When to stop** only depends on this precision, and never on how the bridges compare. Repeating until a difference shows up would find one even where there is none.
 - **If a number is still not precise** after 100 rounds, the results are saved, `isPrecise` at the top of the file is false, and the command fails.
+- **If a download fails or hangs,** the command stops and saves nothing, so an earlier file stays as it is. That only happens if a bridge is broken, which `npm test` finds faster.
 
 `--repeats`, `--max-repeats` and `--precision`, in percent, change these limits. The file contains the ones that were used, every single run in `runs`, in the order in which they ran, and the versions and the computer they ran on.
 
-When two bridges count as equally good was decided before the first run, in [ADR 0001](docs/adr/0001-compare-three-bridges-ship-one.md#what-counts-as-a-near-tie).
+What counts as a near tie between two bridges was decided before the first complete run, in [ADR 0001](docs/adr/0001-compare-three-bridges-ship-one.md#what-counts-as-a-near-tie).
 
 ### Recordings
 

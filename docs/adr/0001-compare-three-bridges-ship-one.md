@@ -6,7 +6,7 @@ The rule for picking the winner was fixed before measuring. A bridge must first 
 
 ## What counts as a near tie
 
-This was written down before the first benchmark run. Three measurements decide:
+This was written down before the first complete benchmark run. Three measurements decide:
 
 - **Speed:** the total time of a download at original timing.
 - **CPU use:** the CPU time of the same download, including worker threads.

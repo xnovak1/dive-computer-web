@@ -5,6 +5,9 @@ import { build } from "vite";
 
 const root = path.join(import.meta.dirname, "..");
 
+/** The bridge that src/download.ts uses, and so is in the package now. */
+const SHIPPED_BRIDGE = "JSPI";
+
 /** What the package would contain for each bridge, all in the src folder. */
 const PACKAGES = [
   {
@@ -63,13 +66,21 @@ async function bundle(content) {
       },
     },
   });
+  const modules = output.flatMap((file) => Object.keys(file.modules ?? {}));
+  const bridges = PACKAGES.filter(({ module }) =>
+    modules.includes(inSource(module)),
+  ).map(({ bridge }) => bridge);
+  if (bridges.join() !== content.bridge) {
+    throw new Error(
+      `The build for ${content.bridge} contains the bridges: ${bridges.join()}`,
+    );
+  }
   return output;
 }
 
 /** Puts a bridge and its build in the place of the ones that are in the package. */
 function replaceShippedBridge({ module, exportName, libdivecomputer }) {
-  const [shipped] = PACKAGES;
-  const inSource = (file) => path.join(root, "src", file).replaceAll("\\", "/");
+  const shipped = PACKAGES.find(({ bridge }) => bridge === SHIPPED_BRIDGE);
   const REPLACEMENT = "\0bridge";
   return {
     name: "replace-shipped-bridge",
@@ -89,6 +100,11 @@ function replaceShippedBridge({ module, exportName, libdivecomputer }) {
       return `export { ${exportName} as ${shipped.exportName} } from ${file};`;
     },
   };
+}
+
+/** Returns the path of a file in the src folder, as Vite writes it. */
+function inSource(file) {
+  return path.join(root, "src", file).replaceAll("\\", "/");
 }
 
 /** Adds up the files of one kind. Each one is compressed on its own, as by a server. */
