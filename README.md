@@ -183,7 +183,7 @@ A [recording](#recordings) of a download helps a lot, also if the download fails
 
 The library loads `libdivecomputer.wasm` from next to the JavaScript that contains the library. Vite puts it there without any setup. Other bundlers may not, and then every function that needs the file fails, because it could not be loaded. No special headers are needed, so plain static hosting such as GitHub Pages works.
 
-If the file is somewhere else, say where before calling anything else. A relative URL is relative to the page:
+If the file is somewhere else, say where before calling anything else. A relative URL is relative to the page, or to its `<base href>` if it has one, as in Angular applications:
 
 ```ts
 import { setWasmUrl } from "dive-computer-web";
@@ -209,8 +209,8 @@ Angular's application builder (`@angular/build:application`) does not copy the f
 
 This is tested with Angular 22, in development and production builds and with `ng serve`. Two things to know:
 
-- **Angular does not add a hash to the name of the file,** unlike to the JavaScript. If your hosting lets browsers cache files for long, an update of this library can meet an old `.wasm` file. To avoid that, put the version into `output`, such as `/dive-computer-web-1.2.3`, and into the URL for `setWasmUrl`.
-- **Angular's service worker only caches the files that it is told to.** To make the file available offline and update it together with the JavaScript, add `/libdivecomputer.wasm` to the `files` of the asset group in `ngsw-config.json` that has the JavaScript.
+- **Angular does not add a hash to the name of the file,** unlike to the JavaScript. If your hosting lets browsers cache files for long, an update of this library can meet an old `.wasm` file. To avoid that, put the version into `output`, such as `/dive-computer-web-1.2.3`, and call `setWasmUrl("dive-computer-web-1.2.3/libdivecomputer.wasm")`, without a slash at the start.
+- **Angular's service worker only caches the files that it is told to.** To make the file available offline and update it together with the JavaScript, add `/libdivecomputer.wasm`, or its path if you changed `output`, to the `files` of the asset group in `ngsw-config.json` that has the JavaScript.
 
 ## Licence
 
@@ -252,7 +252,7 @@ npm run build:wasm
 
 `npm run test:package` packs the library like `npm publish` would, installs it in a copy of the small Angular application in `test/package/angular-app`, and opens that in Chromium. It uses the existing `.wasm` files, so run `npm run build:wasm` first. Angular 22 needs Node.js 22.22.3 or newer.
 
-The application uses the same builder and compiler settings as [GasPlanner](https://github.com/jirkapok/GasPlanner), which this library is made for. `npm pack` makes a file that can be installed in any other application, after `npm run build`.
+Its `angular.json` has the setup that the [Angular section](#angular) describes, so change both together. The application uses the same builder and compiler settings as [GasPlanner](https://github.com/jirkapok/GasPlanner), which this library is made for. `npm pack` makes a file that can be installed in any other application, after `npm run build`.
 
 ### Updating libdivecomputer
 

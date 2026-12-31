@@ -86,7 +86,7 @@ test("the licence of the .wasm file links to the source that it was built from",
 });
 
 test.each(["development", "production"])(
-  "an Angular %s build lists the models on plain static hosting",
+  "an Angular %s build lists the models on plain static hosting, and has the licence",
   async (configuration) => {
     const folder = buildApp(configuration);
 

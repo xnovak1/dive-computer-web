@@ -65,7 +65,7 @@ let wasmUrl: string | undefined;
 /**
  * Sets where to load `libdivecomputer.wasm` from, if it is not next to the
  * JavaScript of the application. Call it once, before any other function of this
- * library. A relative URL is relative to the page.
+ * library. A relative URL is relative to the page, or to its `<base href>`.
  *
  * The file has to come from the same version of this package.
  */
