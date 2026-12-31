@@ -61,8 +61,10 @@ export interface RecordedOperation {
    * bytes had arrived. A control request starts with its USB setup packet.
    */
   data?: string;
-  /** What a serial line was set to, for "configure" and "setSignals". */
-  settings?: SerialSettings | SerialSignals;
+  /** What a serial line was set to by "configure". */
+  settings?: SerialSettings;
+  /** What a serial line was set to by "setSignals", without the other signals. */
+  signals?: SerialSignals;
   /**
    * Why the operation failed. Absent if it succeeded. A download that was
    * cancelled between two reads only shows up as an early end of the session.
@@ -112,14 +114,14 @@ function recordTransport(
   recording: Recording,
   onRecording: (recording: Recording) => void,
 ): OpenTransport {
-  const { serial } = transport;
+  const { serial, usb } = transport;
   const opened = performance.now();
   /** Browsers measure time in steps of 0.1 ms at best. */
   const elapsed = () => Math.round((performance.now() - opened) * 10) / 10;
 
   /** Performs an operation and records when and how it ended. */
   async function perform<T>(
-    details: Pick<RecordedOperation, "type" | "data" | "settings">,
+    details: Pick<RecordedOperation, "type" | "data" | "settings" | "signals">,
     action: (operation: RecordedOperation) => Promise<T>,
   ): Promise<T> {
     const start = elapsed();
@@ -157,10 +159,6 @@ function recordTransport(
       perform({ type: "write", data: toHex(data) }, () =>
         transport.write(data),
       ),
-    controlWrite: (request) =>
-      perform({ type: "controlWrite", data: toHex(request) }, () =>
-        transport.controlWrite!(request),
-      ),
     sleep: (milliseconds) => transport.sleep(milliseconds),
     purgeInput: () => transport.purgeInput(),
     close: () =>
@@ -173,11 +171,17 @@ function recordTransport(
           serial.configure(settings),
         ),
       setSignals: (signals) =>
-        perform({ type: "setSignals", settings: signals }, () =>
+        perform({ type: "setSignals", signals }, () =>
           serial.setSignals(signals),
         ),
       poll: (milliseconds) =>
         perform({ type: "poll" }, () => serial.poll(milliseconds)),
+    },
+    usb: usb && {
+      controlWrite: (request) =>
+        perform({ type: "controlWrite", data: toHex(request) }, () =>
+          usb.controlWrite(request),
+        ),
     },
   };
 }

@@ -1,4 +1,3 @@
-import { DiveComputerError } from "../errors.js";
 import {
   TransportError,
   type ChosenDiveComputer,
@@ -58,7 +57,7 @@ class SerialTransport implements OpenTransport, SerialLine {
   #isReading = false;
   #readingEnded = Promise.resolve();
   /** What arrived but has not been read yet. */
-  #received = new Uint8Array();
+  #received: Uint8Array = new Uint8Array();
   #isLost = false;
   #timeout = -1;
   /** Lets a waiting read look again for bytes or a lost connection. */
@@ -76,11 +75,7 @@ class SerialTransport implements OpenTransport, SerialLine {
     try {
       await this.#open(settings);
     } catch (error) {
-      throw new DiveComputerError(
-        "connectionFailed",
-        "Could not open the serial port. Another program may be using it",
-        { cause: error },
-      );
+      throw new TransportError("notOpened", { cause: error });
     }
   }
 
@@ -95,6 +90,7 @@ class SerialTransport implements OpenTransport, SerialLine {
   ): Promise<void> {
     if (isSame(current, settings)) return;
     await this.#stopReading();
+    const received = this.#received;
     try {
       await this.#port.close();
       await this.#open(settings);
@@ -106,6 +102,9 @@ class SerialTransport implements OpenTransport, SerialLine {
       await this.setSignals(this.#signals);
     }
     await this.sleep(POWER_UP_MS);
+    // A cable can send anything while it starts. libdivecomputer does not expect that
+    // here, and one extra byte would shift every later reply.
+    await this.#restartReading(received);
   }
 
   async #open(settings: SerialSettings): Promise<void> {
@@ -162,9 +161,7 @@ class SerialTransport implements OpenTransport, SerialLine {
   }
 
   async purgeInput(): Promise<void> {
-    await this.#stopReading();
-    this.#received = new Uint8Array();
-    this.#startReading();
+    await this.#restartReading(new Uint8Array());
   }
 
   async close(): Promise<void> {
@@ -222,6 +219,13 @@ class SerialTransport implements OpenTransport, SerialLine {
   #startReading(): void {
     this.#isReading = true;
     this.#readingEnded = this.#keepReading();
+  }
+
+  /** Discards what arrived but has not been read yet, except for the given bytes. */
+  async #restartReading(received: Uint8Array): Promise<void> {
+    await this.#stopReading();
+    this.#received = received;
+    this.#startReading();
   }
 
   async #keepReading(): Promise<void> {

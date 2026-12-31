@@ -10,6 +10,7 @@ import {
   type ChooseDiveComputer,
   type OpenTransport,
   type SerialLine,
+  type UsbControl,
 } from "./transport.js";
 
 /** Whether a replay waits as long as the real dive computer did, or not at all. */
@@ -43,6 +44,7 @@ export function replay(
 class ReplayTransport implements OpenTransport {
   readonly type: Transport;
   readonly serial: SerialLine | undefined;
+  readonly usb: UsbControl | undefined;
   readonly #operations: readonly RecordedOperation[];
   readonly #speed: ReplaySpeed;
   #next = 0;
@@ -67,6 +69,13 @@ class ReplayTransport implements OpenTransport {
             poll: async (milliseconds) => {
               await this.#receive("poll", milliseconds);
             },
+          }
+        : undefined;
+    this.usb =
+      recording.transport === "usb"
+        ? {
+            controlWrite: (request) =>
+              this.#perform("controlWrite", toHex(request)),
           }
         : undefined;
   }
@@ -113,10 +122,6 @@ class ReplayTransport implements OpenTransport {
     await this.#perform("write", toHex(data));
   }
 
-  async controlWrite(request: Uint8Array): Promise<void> {
-    await this.#perform("controlWrite", toHex(request));
-  }
-
   async sleep(milliseconds: number): Promise<void> {
     // Browsers can stretch even the shortest timer to 4 ms, which would add up.
     if (this.#speed === "full" || milliseconds < 1) return;
@@ -160,8 +165,9 @@ class ReplayTransport implements OpenTransport {
   #take(type: RecordedOperation["type"], sent?: string): RecordedOperation {
     if (this.#mismatch) throw this.#mismatch;
     const recorded = this.#operations[this.#next++];
-    const { data, settings } = recorded ?? {};
-    const recordedSent = data ?? (settings && JSON.stringify(settings));
+    const { data, settings, signals } = recorded ?? {};
+    const state = settings ?? signals;
+    const recordedSent = data ?? (state && JSON.stringify(state));
     if (
       recorded?.type !== type ||
       (sent !== undefined && recordedSent !== sent)

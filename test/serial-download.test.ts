@@ -42,7 +42,7 @@ const VYPER_START = [
       flowControl: "none",
     },
   },
-  { type: "setSignals", settings: { dataTerminalReady: true } },
+  { type: "setSignals", signals: { dataTerminalReady: true } },
 ];
 
 describe.each(BRIDGES)("over serial with the $name bridge", ({ bridge }) => {
@@ -96,9 +96,9 @@ describe.each(BRIDGES)("over serial with the $name bridge", ({ bridge }) => {
     expect(recording).toMatchObject({ transport: "serial" });
     expect(recording.operations.slice(0, 5)).toMatchObject([
       ...VYPER_START,
-      { type: "setSignals", settings: { requestToSend: true } },
+      { type: "setSignals", signals: { requestToSend: true } },
       { type: "write", data: "0500161407" },
-      { type: "setSignals", settings: { requestToSend: false } },
+      { type: "setSignals", signals: { requestToSend: false } },
     ]);
 
     const cableHistory = [...serial.history];
@@ -119,8 +119,8 @@ describe.each(BRIDGES)("over serial with the $name bridge", ({ bridge }) => {
     expect(afterBreak.error).toMatchObject({ code: "protocolError" });
     expect(afterBreak.recording.operations).toMatchObject([
       { type: "configure", settings: { baudRate: 9600, stopBits: 2 } },
-      { type: "setSignals", settings: { break: true } },
-      { type: "setSignals", settings: { break: false } },
+      { type: "setSignals", signals: { break: true } },
+      { type: "setSignals", signals: { break: false } },
       { type: "read", data: "01" },
       { type: "close" },
     ]);
@@ -169,14 +169,37 @@ describe.each(BRIDGES)("over serial with the $name bridge", ({ bridge }) => {
     expect(replayed.error).toMatchObject({ code: "timeout" });
   });
 
+  test("a port that cannot be opened fails the same way in a replay", async () => {
+    const { serial } = new FakeVyper([]);
+    serial.install();
+    serial.failNextOpen();
+
+    const { error, recording } = await recordFrom(chooseSerial);
+
+    const failure = {
+      code: "connectionFailed",
+      cause: { reason: "notOpened" },
+    };
+    expect(error).toMatchObject(failure);
+    expect(recording.operations).toMatchObject([
+      { type: "configure", failure: "notOpened" },
+      { type: "close" },
+    ]);
+    const replayed = await recordFrom(replay(recording));
+    expect(replayed.error).toMatchObject(failure);
+  });
+
   test("a replay fails when the settings or signals differ from the recording", async () => {
     new FakeVyper([]).serial.install();
     const { recording } = await recordFrom(chooseSerial);
 
-    for (const index of [0, 1]) {
+    const changes = [
+      { settings: { ...recording.operations[0]!.settings!, baudRate: 1200 } },
+      { signals: { dataTerminalReady: false } },
+    ];
+    for (const [index, change] of changes.entries()) {
       const changed = structuredClone(recording);
-      const { settings } = changed.operations[index]!;
-      Object.assign(settings!, { baudRate: 1200, dataTerminalReady: false });
+      Object.assign(changed.operations[index]!, change);
       const { error } = await recordFrom(replay(changed));
       expect(String(error)).toMatch(/ReplayMismatchError/);
     }

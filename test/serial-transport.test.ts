@@ -51,12 +51,12 @@ test("opens the port with the first settings, and not before", async () => {
   expect(serial.history).toEqual(["open 9600 7 even 2 hardware"]);
 });
 
-test("tells that connecting failed when the port cannot be opened", async () => {
+test("tells when the port cannot be opened", async () => {
   const { serial, line } = await connect();
   serial.failNextOpen();
 
   await expect(line.configure(VYPER_SETTINGS)).rejects.toMatchObject({
-    code: "connectionFailed",
+    reason: "notOpened",
     cause: { name: "NetworkError" },
   });
 });
@@ -68,7 +68,7 @@ test("gives up on a port that never opens, and closes it if it opens later", asy
   onTestFinished(() => void vi.useRealTimers());
 
   const failure = expect(line.configure(VYPER_SETTINGS)).rejects.toMatchObject({
-    code: "connectionFailed",
+    reason: "notOpened",
     cause: { reason: "timeout" },
   });
   await vi.advanceTimersByTimeAsync(30_001);
@@ -347,6 +347,21 @@ test("gives a cable that lost its power time to start again", async () => {
 
   // As long as libdivecomputer waits after it has switched DTR on.
   expect(performance.now() - opened).toBeGreaterThan(95);
+});
+
+test("ignores what a cable sends while it starts again", async () => {
+  const { serial, transport, line } = await open();
+  transport.setTimeout(1000);
+  serial.send(fromHex("01"));
+  await transport.sleep(20);
+  serial.beforeOpen = () => {
+    setTimeout(() => serial.send(fromHex("00")), 20);
+  };
+
+  await line.configure({ ...VYPER_SETTINGS, baudRate: 115_200 });
+
+  serial.send(fromHex("02"));
+  expect(await transport.read(2)).toEqual(fromHex("0102"));
 });
 
 test("leaves the port open when the settings stay the same", async () => {

@@ -1,8 +1,9 @@
 import type { Transport } from "./models.js";
 
 /**
- * A transport that is open to one dive computer. Everything above this interface
- * is independent of the browser API in use.
+ * A transport to one dive computer, which is open, except that a serial line only opens
+ * with its first settings. Everything above this interface is independent of the
+ * browser API in use.
  */
 export interface OpenTransport {
   readonly type: Transport;
@@ -27,12 +28,6 @@ export interface OpenTransport {
    * with zero if it has none. The caller may reuse them once the promise settles.
    */
   write(data: Uint8Array<ArrayBuffer>): Promise<void>;
-  /**
-   * Sends a USB control request, which has the same timeout as a read. It starts
-   * with the 8 bytes of its setup packet, and any data comes after them. Only USB
-   * has this.
-   */
-  controlWrite?(request: Uint8Array<ArrayBuffer>): Promise<void>;
   sleep(milliseconds: number): Promise<void>;
   /** Discards everything received but not yet read. */
   purgeInput(): void | Promise<void>;
@@ -40,11 +35,16 @@ export interface OpenTransport {
   close(): Promise<void>;
   /** Only there if the transport is a serial line. */
   readonly serial?: SerialLine | undefined;
+  /** Only there if the transport is USB. */
+  readonly usb?: UsbControl | undefined;
 }
 
 /** What libdivecomputer can do with a serial line only. */
 export interface SerialLine {
-  /** Has to come before everything else, because it opens the port. */
+  /**
+   * Has to come before everything else, because it opens the port. If that fails, it
+   * rejects with the reason "notOpened".
+   */
   configure(settings: SerialSettings): Promise<void>;
   /** Changes the given signals, and leaves the others as they are. */
   setSignals(signals: SerialSignals): Promise<void>;
@@ -72,6 +72,15 @@ export interface SerialSignals {
   break?: boolean;
 }
 
+/** What libdivecomputer can do with a USB device only. */
+export interface UsbControl {
+  /**
+   * Sends a control request, which has the same timeout as a read. It starts with the 8
+   * bytes of its setup packet, and any data comes after them.
+   */
+  controlWrite(request: Uint8Array<ArrayBuffer>): Promise<void>;
+}
+
 /** A dive computer that the diver chose, but that is not connected yet. */
 export interface ChosenDiveComputer {
   /** Settles within a limited time, because no other download can start before. */
@@ -86,6 +95,7 @@ export interface ChosenDiveComputer {
 export type ChooseDiveComputer = () => Promise<ChosenDiveComputer>;
 
 const FAILURE_MESSAGES = {
+  notOpened: "The connection to the dive computer could not be opened",
   timeout: "The dive computer did not answer in time",
   disconnected: "The connection to the dive computer was lost",
   cancelled: "Waiting for the dive computer was cancelled",

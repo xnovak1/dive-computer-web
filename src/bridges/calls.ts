@@ -10,7 +10,6 @@ import {
   TRANSPORT_BITS,
   type LoadLibdivecomputer,
 } from "../libdivecomputer.js";
-import { DiveComputerError } from "../errors.js";
 import type { Model, Transport } from "../models.js";
 import {
   TransportError,
@@ -34,6 +33,7 @@ const STOP_BITS = [1, undefined, 2] as const;
 const FLOW_CONTROLS = ["none", "hardware"] as const;
 
 const FAILURE_STATUS: Readonly<Record<TransportError["reason"], number>> = {
+  notOpened: DC_STATUS.NODEVICE,
   timeout: DC_STATUS.TIMEOUT,
   disconnected: DC_STATUS.IO,
   cancelled: DC_STATUS.CANCELLED,
@@ -62,7 +62,7 @@ export interface DownloadCalls extends Pick<
    */
   read(size: number, onBytes: (bytes: Uint8Array) => void): Status;
   write(data: Uint8Array<ArrayBuffer>): Status;
-  /** Takes a USB setup packet, with any data after it. */
+  /** Takes a USB setup packet, with any data after it. Unsupported except over USB. */
   controlWrite(request: Uint8Array<ArrayBuffer>): Status;
   sleep(milliseconds: number): Status;
   /** Takes a dc_direction_t. */
@@ -171,7 +171,7 @@ function copyBytes(lib: LibdivecomputerModule, data: Pointer, size: number) {
 /** Creates what answers the calls of one download, from its transport and callbacks. */
 export function createCallAnswers(request: DownloadRequest) {
   const { transport } = request;
-  const { serial } = transport;
+  const { serial, usb } = transport;
   /**
    * The first failure behind each status, to explain the final one. After a lost
    * connection, the closing message fails too.
@@ -215,8 +215,8 @@ export function createCallAnswers(request: DownloadRequest) {
         return DC_STATUS.SUCCESS;
       }),
     write: (data) => toStatus(() => transport.write(data)),
-    // Every USB transport has it, and only the drivers for USB call this.
-    controlWrite: (request) => toStatus(() => transport.controlWrite!(request)),
+    controlWrite: (request) =>
+      usb ? toStatus(() => usb.controlWrite(request)) : DC_STATUS.UNSUPPORTED,
     sleep: (milliseconds) => toStatus(() => transport.sleep(milliseconds)),
     // Nothing ever waits to be sent, because a write only ends when it has been.
     purge: (direction) =>
@@ -237,10 +237,7 @@ export function createCallAnswers(request: DownloadRequest) {
     /** Throws the error for the final status of the download, unless it is a success. */
     checkStatus: (status: number): void => {
       if (status === DC_STATUS.SUCCESS) return;
-      const failure = failures.get(status);
-      // A serial port is only opened when libdivecomputer sets it up.
-      if (failure instanceof DiveComputerError) throw failure;
-      throw createDownloadError(status, failure);
+      throw createDownloadError(status, failures.get(status));
     },
   };
 }

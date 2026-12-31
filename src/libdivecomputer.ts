@@ -15,6 +15,7 @@ export const DC_STATUS = {
   SUCCESS: 0,
   DONE: 1,
   UNSUPPORTED: -1,
+  NODEVICE: -4,
   IO: -6,
   TIMEOUT: -7,
   PROTOCOL: -8,
@@ -34,7 +35,7 @@ const STATUS_NAMES: Readonly<Record<number, string>> = {
   [DC_STATUS.UNSUPPORTED]: "unsupported operation",
   [-2]: "invalid arguments",
   [-3]: "out of memory",
-  [-4]: "no device found",
+  [DC_STATUS.NODEVICE]: "no device found",
   [-5]: "access denied",
   [DC_STATUS.IO]: "input/output error",
   [DC_STATUS.TIMEOUT]: "timeout",
@@ -124,6 +125,14 @@ export function createDownloadError(status: number, cause?: unknown): Error {
   const detail = describeStatus(status);
   const options = cause === undefined ? undefined : { cause };
   switch (status) {
+    // Only libdivecomputer's own transports use this status, which are left out. Here it
+    // tells that the serial port could not be opened.
+    case DC_STATUS.NODEVICE:
+      return new DiveComputerError(
+        "connectionFailed",
+        `Could not open the serial port. Another program may be using it (${detail})`,
+        options,
+      );
     case DC_STATUS.IO:
       return new DiveComputerError(
         "connectionLost",

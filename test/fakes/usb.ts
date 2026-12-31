@@ -40,6 +40,11 @@ export class FakeUsb {
   beforeOpen = () => {};
   /** How the next transfer to the device ends. */
   nextOutStatus: USBTransferStatus = "ok";
+  /**
+   * Whether transfers from the device that end together are reported last first. The
+   * specification runs them in parallel, and promises no order.
+   */
+  reportsInReverse = false;
   opened = false;
 
   readonly #peripheral: FakePeripheral;
@@ -248,11 +253,18 @@ export class FakeUsb {
 
   /** Fills the waiting transfers with the waiting packets, both in order. */
   #deliver(): void {
+    const reports: (() => void)[] = [];
+    this.#fillTransfers(reports);
+    if (this.reportsInReverse) reports.reverse();
+    for (const report of reports) report();
+  }
+
+  #fillTransfers(reports: (() => void)[]): void {
     while (this.#transfers.length > 0) {
       const transfer = this.#transfers[0]!;
       if (this.#isInStalled) {
         this.#transfers.shift();
-        transfer.resolve({ status: "stall" });
+        reports.push(() => transfer.resolve({ status: "stall" }));
         continue;
       }
       const packet = this.#packets.shift();
@@ -269,10 +281,13 @@ export class FakeUsb {
       // A view into a larger buffer, as the specification allows.
       const buffer = new Uint8Array(received.length + 2);
       buffer.set(received, 1);
-      transfer.resolve({
-        status: received.length > length ? "babble" : "ok",
-        data: new DataView(buffer.buffer, 1, Math.min(received.length, length)),
-      });
+      const data = new DataView(
+        buffer.buffer,
+        1,
+        Math.min(received.length, length),
+      );
+      const status = received.length > length ? "babble" : "ok";
+      reports.push(() => transfer.resolve({ status, data }));
     }
   }
 

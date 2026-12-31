@@ -61,6 +61,17 @@ test("reads no more than the requested size, and keeps the rest", async () => {
   expect(await transport.read(8192)).toEqual(data.slice(8192));
 });
 
+test("keeps packets in the order they were sent, in whatever order the browser reports them", async () => {
+  const { usb, transport } = await open();
+  usb.reportsInReverse = true;
+  const data = createData(3 * PACKET_SIZE + 10);
+
+  const read = transport.read(8192);
+  usb.send(data);
+
+  expect(await read).toEqual(data);
+});
+
 test("an empty packet ends the data when the last packet was full", async () => {
   const { usb, transport } = await open();
   const data = createData(8192);
@@ -174,7 +185,7 @@ test("sends a control request without data", async () => {
   const { usb, transport } = await open();
 
   // How libdivecomputer asks the Cobalt for its version.
-  await transport.controlWrite!(fromHex("4001000000000000"));
+  await transport.usb!.controlWrite(fromHex("4001000000000000"));
 
   expect(usb.history.at(-1)).toBe("control vendor device 1 0 0");
 });
@@ -182,7 +193,7 @@ test("sends a control request without data", async () => {
 test("sends every part of a control request", async () => {
   const { usb, transport } = await open();
 
-  await transport.controlWrite!(fromHex("210a341278560200aabb"));
+  await transport.usb!.controlWrite(fromHex("210a341278560200aabb"));
 
   expect(usb.history.at(-1)).toBe(
     `control class interface 10 ${0x1234} ${0x5678} aabb`,
@@ -196,7 +207,7 @@ test("a control request that is never answered times out", async () => {
   onTestFinished(goOn);
 
   await expect(
-    transport.controlWrite!(fromHex("4001000000000000")),
+    transport.usb!.controlWrite(fromHex("4001000000000000")),
   ).rejects.toMatchObject({ reason: "timeout" });
 });
 
@@ -209,7 +220,7 @@ test.each(["stall", "babble"] as const)(
     await expect(transport.write(fromHex("01"))).rejects.toThrow(status);
     usb.nextOutStatus = status;
     await expect(
-      transport.controlWrite!(fromHex("4001000000000000")),
+      transport.usb!.controlWrite(fromHex("4001000000000000")),
     ).rejects.toThrow(status);
   },
 );
@@ -247,7 +258,7 @@ test("fails everything after the dive computer was unplugged, except closing", a
     disconnected,
   );
   await expect(
-    transport.controlWrite!(fromHex("4001000000000000")),
+    transport.usb!.controlWrite(fromHex("4001000000000000")),
   ).rejects.toMatchObject(disconnected);
   await transport.close();
 });

@@ -3,6 +3,7 @@ import {
   TransportError,
   type ChosenDiveComputer,
   type OpenTransport,
+  type UsbControl,
 } from "../transport.js";
 import { PacketQueue } from "./packet-queue.js";
 import { openPicker } from "./picker.js";
@@ -84,8 +85,9 @@ function findPacketSize({ configuration }: USBDevice): number {
   return endpoint.packetSize;
 }
 
-class UsbTransport implements OpenTransport {
+class UsbTransport implements OpenTransport, UsbControl {
   readonly type = "usb";
+  readonly usb = this;
 
   readonly #device: USBDevice;
   readonly #packetSize: number;
@@ -95,6 +97,8 @@ class UsbTransport implements OpenTransport {
    * request, so those that a read gave up on go on for the next read.
    */
   #requested = 0;
+  /** Settles once the packet that was requested last has been queued, or has failed. */
+  #lastPacket = Promise.resolve();
   /** Why the first request failed. */
   #failure: unknown;
   #timeout = -1;
@@ -202,16 +206,21 @@ class UsbTransport implements OpenTransport {
   #requestPackets(): void {
     while (this.#requested < READ_AHEAD) {
       this.#requested++;
-      void this.#requestPacket();
+      this.#lastPacket = this.#requestPacket(this.#lastPacket);
     }
   }
 
-  async #requestPacket(): Promise<void> {
+  /**
+   * Queues its packet after the previous one, because nothing promises that browsers
+   * report transfers in order. The Cobalt's checksum does not notice swapped packets.
+   */
+  async #requestPacket(previous: Promise<void>): Promise<void> {
+    const transfer = this.#device.transferIn(ENDPOINT_IN, this.#packetSize);
+    // Handled below, but only once it is its turn.
+    transfer.catch(() => {});
+    await previous;
     try {
-      const { status, data } = await this.#device.transferIn(
-        ENDPOINT_IN,
-        this.#packetSize,
-      );
+      const { status, data } = await transfer;
       checkStatus(status);
       const { buffer, byteOffset, byteLength } = data!;
       this.#packets.add(new Uint8Array(buffer, byteOffset, byteLength));
