@@ -75,9 +75,10 @@ export async function checkFault(
 }
 
 function findWrongFailure({ failure }: Fault, outcome: Outcome) {
-  return failure && outcome !== "finished" && outcome !== failure
+  if (outcome === "finished" || outcome === failure) return undefined;
+  return failure
     ? `Its error should have been ${failure}`
-    : undefined;
+    : "It should have finished";
 }
 
 function findRetryProblem({ outcome, problem }: DownloadResult) {

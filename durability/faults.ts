@@ -20,7 +20,10 @@ export interface FaultActions {
 export interface Fault {
   name: string;
   description: string;
-  /** The only way for a download to fail that explains this fault, if there is one. */
+  /**
+   * The only way for a download to fail that explains this fault. Absent if the
+   * connection still works, so that the download has to finish.
+   */
   failure?: DiveComputerErrorCode | "cancelled";
   /**
    * Returns what the recording contains from the read at this position on, if the fault

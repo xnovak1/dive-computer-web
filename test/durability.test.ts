@@ -147,6 +147,19 @@ test("a bridge does not pass if its error is about something else", async () => 
   });
 });
 
+test("a bridge does not pass if it fails although the connection works", async () => {
+  const bridge = createBridge(async (request, run) => {
+    await run(request);
+    throw new DiveComputerError("timeout", "It did not answer in time");
+  });
+
+  expect(await check(bridge, "hiddenTab")).toEqual({
+    passed: false,
+    outcome: "timeout",
+    problem: "It should have finished",
+  });
+});
+
 test("lost data takes as long as the timeout that the bridge passes on", async () => {
   const bridge = createBridge((request, run) => {
     const { transport } = request;
