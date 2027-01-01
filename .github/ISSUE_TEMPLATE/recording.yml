@@ -1,0 +1,56 @@
+name: Recording of a download
+description: Send a recording from your dive computer, to help test its model
+title: "Recording: "
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping to test this library! The [recording guide](https://github.com/xnovak1/dive-computer-web/blob/main/docs/recording-guide.md) explains how to make a recording.
+
+        **Read [what personal data it contains](https://github.com/xnovak1/dive-computer-web/blob/main/docs/recording-guide.md#what-personal-data-it-contains) before you add the file.** GitHub uploads it as soon as you select it.
+  - type: upload
+    id: recording
+    attributes:
+      label: Recording
+      description: The `.json` file that the demo page saved, without changes.
+    validations:
+      required: true
+      accept: ".json"
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: The vendor and the product.
+      placeholder: Shearwater Peregrine
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: Chrome 159 on Windows 11
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did the download work?
+      options:
+        - Yes, and the dives match what the dive computer shows
+        - Yes, but some values are wrong or missing
+        - No, it failed
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: If something went wrong, what was it? Please include the message on the demo page.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Publication
+      options:
+        - label: I have read what personal data the recording contains, and agree that the file becomes public as part of this repository.
+          required: true

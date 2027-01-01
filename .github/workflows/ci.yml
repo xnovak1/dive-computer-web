@@ -29,3 +29,43 @@ jobs:
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm test
       - run: npm run test:package
+      # After the last step that builds the package.
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  # Publishes the package, or only shows what it would publish while the repository
+  # variable PUBLISH_RELEASES is not "true" (CONTRIBUTING.md). npm only accepts
+  # packages from this workflow file, so its name must stay.
+  release:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions:
+      # For the tag and the GitHub release. The dry run checks that it could push.
+      contents: write
+      # For npm's trusted publishing, in place of a stored token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # semantic-release needs the whole history and its tags.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # No scripts of dependencies, because they could publish with the permissions above.
+      - run: npm ci --ignore-scripts
+      # The build that was tested.
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - run: npx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH_RELEASES: ${{ vars.PUBLISH_RELEASES }}

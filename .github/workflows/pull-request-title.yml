@@ -1,0 +1,19 @@
+name: Pull request title
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+
+# Not a required check in the rules for main: GitHub does not start it for the weekly
+# libdivecomputer pull request, which could then never be merged.
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/check-title.mjs
+        env:
+          TITLE: ${{ github.event.pull_request.title }}

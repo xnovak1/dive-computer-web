@@ -1,0 +1,34 @@
+name: Peregrine checklist
+
+on:
+  # Not pull_request, which may not comment on pull requests from forks. That is only
+  # safe because nothing here runs code from the pull request: the checkout is main.
+  pull_request_target:
+    branches: [main]
+    # The Bluetooth transport, its service table and its helpers, also new ones.
+    paths:
+      - src/transports/**
+      - "!src/transports/concatenate.ts"
+      - "!src/transports/serial.ts"
+      - "!src/transports/usb*.ts"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency: peregrine-checklist-${{ github.event.pull_request.number }}
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Only once, so that boxes that are already ticked stay ticked.
+      - run: |
+          comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq '.[].body')
+          if ! grep -q '<!-- peregrine-checklist -->' <<< "$comments"; then
+            gh pr comment "$NUMBER" --body-file docs/peregrine-checklist.md
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
