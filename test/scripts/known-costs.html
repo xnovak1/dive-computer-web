@@ -10,8 +10,15 @@
   function useCosts(busyMilliseconds, bytes) {
     // Filled, because memory only counts once it is used.
     globalThis.memory = new Uint8Array(bytes).fill(1);
-    const end = performance.now() + busyMilliseconds;
-    while (performance.now() < end);
+    // Other programs can take the processor away for a while, and that costs no CPU
+    // time. The clock then jumps, so only its small steps count as busy.
+    let busy = 0;
+    let last = performance.now();
+    while (busy < busyMilliseconds) {
+      const now = performance.now();
+      if (now - last < 0.5) busy += now - last;
+      last = now;
+    }
   }
 
   const workerCode = `
