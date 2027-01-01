@@ -61,7 +61,7 @@ A merge to `main` is published at once when publishing is on, and no test can re
 
 ### Releases
 
-The release job in `.github/workflows/ci.yml` runs on `main` after all checks have passed. semantic-release works out the version from the titles since the last version tag, publishes the build that was just tested to npm, and creates the tag and a GitHub release with the notes. The version in `package.json` stays 0.0.0, because `main` only accepts pull requests.
+The release job in `.github/workflows/ci.yml` runs on `main` after all checks have passed. semantic-release works out the version from the titles since the last version tag, creates the tag, publishes the build that was just tested to npm, and creates a GitHub release with the notes. The version in `package.json` stays 0.0.0, because `main` only accepts pull requests.
 
 - **Publishing is off** unless the repository variable `PUBLISH_RELEASES` is `true`. Without it, the job is a dry run: its log shows the next version and the release notes. It does not log in to npm, so it cannot tell whether that would work.
 - **The job fails without the tag of an earlier version,** because semantic-release would then choose 1.0.0. The tag `v0.0.0` on the first commit is where it starts.

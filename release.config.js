@@ -18,8 +18,7 @@ export default {
       "@semantic-release/commit-analyzer",
       {
         preset,
-        // These come on top of the default rules, which replace them only for commits
-        // that none of these match.
+        // The default rules only apply to commits that none of these match.
         releaseRules: [
           // Remove this rule to let the next breaking change release 1.0.0.
           { breaking: true, release: "minor" },

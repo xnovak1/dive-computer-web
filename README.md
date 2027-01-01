@@ -203,6 +203,7 @@ The library needs WebAssembly JavaScript Promise Integration (JSPI), and the dev
 | Chrome and Edge on a computer                | 137       | 137    | 137     | 137 |
 | Opera on a computer                          | 121       | 121    | 121     | 121 |
 | Chrome on Android                            | 137       | 148    | No      | 137 |
+| Opera on Android                             | 90        | 99     | No      | 90  |
 | Samsung Internet                             | 30        | 31     | No      | 30  |
 | Firefox on a computer                        | No        | 153    | No      | No  |
 | Firefox on Android, and Safari on any device | No        | No     | No      | No  |
@@ -224,6 +225,8 @@ To find out in code, see [what works in this browser](#what-works-in-this-browse
 - **Serial, experimental:** all models with this transport, such as the Suunto Vyper and the Mares Puck. See [below](#serial-models).
 - **USB HID, experimental:** the Suunto and Scubapro models with this transport, such as the Suunto EON Steel and the Scubapro G2. It follows libdivecomputer's code, but has never been tested with a real dive computer. The browser's device picker shows every plugged-in dive computer of the chosen vendor with this transport. On Linux, the user also needs permission to use the device, usually through a udev rule. Without it, the download fails with `connectionFailed`.
 - **USB, experimental:** the Atomic Aquatics Cobalt and Cobalt 2. It follows libdivecomputer's code, but has never been tested with a real dive computer. Both look the same to the browser, and `onDiveComputer` tells which one it is. On Linux, the user needs the same permission as for USB HID. On Windows, browsers can only open a USB device that uses the WinUSB driver.
+
+A model with several transports uses Bluetooth if it can, then serial, then USB HID. For example, the Heinrichs Weikamp OSTC 4 uses serial, because its Bluetooth service is not known to this library yet.
 
 **Not available:** models that only have another transport, such as infrared, or whose Bluetooth service is not known to this library yet. [`listModels`](#what-works-in-this-browser) has the complete list of models, and tells for each one whether it is verified and whether a download can be attempted.
 
