@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -9,7 +9,7 @@ import { onTestFinished } from "vitest";
 
 /**
  * Runs a script that saves its results in a file, and returns them with its exit code.
- * The folder of the file does not exist before.
+ * The folder of the file does not exist before. Fails if the script saved nothing.
  */
 export async function runCommand<Results>(
   script: string,
@@ -24,7 +24,11 @@ export async function runCommand<Results>(
     ...options,
   ]).then(
     () => 0,
-    (error: { code: number }) => error.code,
+    (error: { code: number }) => {
+      // Its message contains what the script wrote to stderr.
+      if (!existsSync(output)) throw error;
+      return error.code;
+    },
   );
   const saved = JSON.parse(readFileSync(output, "utf8")) as Results;
   return { exitCode, ...saved };

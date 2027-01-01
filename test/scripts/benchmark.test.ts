@@ -76,9 +76,11 @@ test.concurrent(
   "costs that are known in advance are measured, also those of a worker",
   { timeout: 240_000 },
   async () => {
+    // The costs are known, but not how long other programs interrupt a download. So the
+    // limit leaves room for a single run that takes many times as long as the others.
     const results = await runBenchmark(
       ...["--page", "test/scripts/known-costs.html"],
-      ...["--repeats", "6", "--full-speed-repeats", "6", "--precision", "50"],
+      ...["--repeats", "6", "--full-speed-repeats", "6", "--precision", "1000"],
     );
 
     // Both are busy for 300 ms, and wait for another 300 ms at original timing.
@@ -107,6 +109,13 @@ test.concurrent(
 
     // Six runs are the fewest with a 95% confidence interval for the median. It then
     // reaches from the lowest to the highest value.
+    // The longest freeze does not have to be precise.
+    expect(
+      results.summary.filter(
+        ({ measurement, isPrecise }) =>
+          measurement !== "longestFreeze" && !isPrecise,
+      ),
+    ).toEqual([]);
     expect(results).toMatchObject({ exitCode: 0, isPrecise: true });
     for (const entry of results.summary) {
       expect(entry.runs).toBe(6);
