@@ -29,7 +29,8 @@
     "typecheck": "tsc",
     "test": "vitest run --project browser --project scripts",
     "test:package": "npm run build:js && vitest run --project package",
-    "durability": "node scripts/durability.mjs"
+    "durability": "node scripts/durability.mjs",
+    "benchmark": "node scripts/benchmark.mjs"
   },
   "engines": {
     "node": ">=22.13.0"

@@ -48,6 +48,14 @@ _Avoid_: Simulation, emulation, mock
 Something that disturbs a **Download**, such as a lost connection, a hidden tab or a cancel, caused on purpose in a **Replay** to see how a **Bridge** copes.
 _Avoid_: Failure (what a **Download** can end with), error
 
+**Benchmark**:
+Measuring what a **Download** costs with each **Bridge**, such as its time and memory, in **Replays** of the same **Recording**.
+_Avoid_: Performance test, profiling
+
+**Near tie**:
+A difference between two **Bridges** that is too small to decide which one is better, as defined in ADR 0001.
+_Avoid_: Draw, equal
+
 **Bridge**:
 A way of letting libdivecomputer, which waits for bytes, work with a browser **Transport**, which cannot wait. There are three: the JSPI bridge, the Asyncify bridge and the worker bridge.
 _Avoid_: Approach, strategy, backend

@@ -34,6 +34,9 @@ export default defineConfig({
           name: "scripts",
           include: ["test/scripts/*.test.ts"],
           environment: "node",
+          // After the browser tests, because some of them check how long a replay takes,
+          // and these commands keep the processor busy with browsers of their own.
+          sequence: { groupOrder: 1 },
         },
       },
       {

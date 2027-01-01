@@ -1,11 +1,6 @@
-import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import process from "node:process";
-import { promisify } from "node:util";
+import { expect, test } from "vitest";
 
-import { expect, onTestFinished, test } from "vitest";
+import { runCommand } from "./run-command.js";
 
 interface Results {
   libdivecomputerCommit: string;
@@ -14,21 +9,8 @@ interface Results {
 }
 
 /** Runs the command, and returns its exit code and the results that it saved. */
-async function runDurability(...options: string[]) {
-  const dir = mkdtempSync(path.join(tmpdir(), "durability-"));
-  onTestFinished(() => rmSync(dir, { recursive: true }));
-  const output = path.join(dir, "results", "durability.json");
-  const exitCode = await promisify(execFile)(process.execPath, [
-    "scripts/durability.mjs",
-    ...["--output", output],
-    ...options,
-  ]).then(
-    () => 0,
-    (error: { code: number }) => error.code,
-  );
-  const saved = JSON.parse(readFileSync(output, "utf8")) as Results;
-  return { exitCode, ...saved };
-}
+const runDurability = (...options: string[]) =>
+  runCommand<Results>("scripts/durability.mjs", ...options);
 
 test("every bridge passes every fault", { timeout: 120_000 }, async () => {
   const { results, ...details } = await runDurability();
