@@ -253,6 +253,11 @@ async function readCpuTime(pageSession) {
 async function measureFreeze(opened, bridge, speed) {
   const stopTracing = await startTracing(opened.browserSession, ["toplevel"]);
   await download(opened, bridge, speed);
+  // A task is only in the trace once it has ended, and the download may end in the middle
+  // of one. This runs in a later task.
+  await opened.page.evaluate(
+    () => new Promise((resolve) => setTimeout(resolve)),
+  );
   return {
     longestFreeze: roundToTenths(findLongestFreeze(await stopTracing())),
   };
@@ -270,8 +275,11 @@ function findLongestFreeze(events) {
       ({ ph, pid, tid }) =>
         ph === "X" && pid === start.pid && tid === start.tid,
     )
-    .map(({ ts, dur }) => Math.min(ts + dur, end.ts) - Math.max(ts, start.ts));
-  if (durations.length === 0) throw new Error("The trace has no tasks");
+    .map(({ ts, dur }) => Math.min(ts + dur, end.ts) - Math.max(ts, start.ts))
+    .filter((duration) => duration > 0);
+  if (durations.length === 0) {
+    throw new Error("The trace has no task of the download");
+  }
   return Math.max(...durations) / 1000;
 }
 
