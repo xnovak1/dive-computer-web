@@ -1,5 +1,8 @@
 # dive-computer-web
 
+> [!IMPORTANT]
+> This library uses [libdivecomputer](https://github.com/libdivecomputer/libdivecomputer), an open source library for communicating with dive computers. It is compiled to WebAssembly and included in the package under its own [licence](#licence).
+
 JS library for communicating with physical dive computers
 
 ## Usage
