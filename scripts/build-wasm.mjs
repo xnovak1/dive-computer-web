@@ -95,7 +95,7 @@ const runtimeMethods = [
   "stackAlloc",
 ];
 
-// Each bridge gets its own build, made from the same objects. README.md explains
+// Each bridge gets its own build, made from the same objects. CONTRIBUTING.md explains
 // the Asyncify settings.
 await runInParallel([
   () => link("libdivecomputer", ["-sJSPI", "-sJSPI_EXPORTS=dcw_download"]),
